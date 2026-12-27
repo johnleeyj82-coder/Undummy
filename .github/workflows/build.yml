@@ -1,10 +1,10 @@
 name: Windows 빌드
 on:
   push:
-    branches: [main]
+    branches: [e2e-check]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -51,3 +51,8 @@ jobs:
         with:
           name: screenshots
           path: e2e/shots
+      - if: always()
+        shell: bash
+        run: |
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git checkout --orphan e2e-shots && git rm -rfq --cached . && git add -f e2e/shots && git commit -qm shots && git push -f origin e2e-shots
