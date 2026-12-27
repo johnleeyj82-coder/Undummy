@@ -90,7 +90,8 @@ fn platform(x: &mut Entry, meta: &std::fs::Metadata, dir: &Path) {
     if a & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA) != 0 {
         x.cloud_only = true;
         x.size = 0;
-    } else if a & (SPARSE | COMPRESSED) != 0 {
+    } else if a & (SPARSE | COMPRESSED) != 0 && x.size > 64 << 10 {
+        // 파일마다 따로 물어봐야 해서 느리다. 작은 파일은 차이가 작아 원래 크기를 쓴다.
         if let Some(n) = win::compressed_size(&dir.join(&x.name)) {
             x.size = n;
         }

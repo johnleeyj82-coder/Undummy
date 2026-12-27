@@ -258,9 +258,9 @@ impl Scanner {
     }
 
     fn work(&self, drive: Drive, now: i64) {
-        // 깊은 폴더에서도 스택이 모자라지 않게 하고, 다른 작업을 방해하지 않게 코어를 남긴다.
+        // 대부분 디스크를 기다리는 일이라 코어가 적어도 4개로 나눈다. 깊은 폴더에서 스택이 모자라지 않게 한다.
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(cores.saturating_sub(1).clamp(1, 8)).stack_size(16 << 20).build();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(cores.clamp(4, 8)).stack_size(16 << 20).build();
         match pool {
             Ok(pool) => {
                 if let Some(r) = pool.install(|| self.scan(drive, now)) {

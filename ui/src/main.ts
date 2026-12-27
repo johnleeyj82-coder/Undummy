@@ -96,11 +96,11 @@ function room(r: Report): Html {
 
 function homeView(r: Report): Html {
   const can = r.safe + r.check, z = r.zones.find((x) => x.id === state.zone);
-  const info = z ? `${z.name} ${size(z.size)}. ${z.note || (z.dust ? `정리 가능 ${size(z.dust)}` : "정리할 파일 없음")}` : state.after ? "정리 후 예상 모습" : "노란색: 정리 가능한 파일";
-  return html`<header class="split"><div><h1>${can ? `${size(can)} 정리 가능` : "정리할 파일 없음"}</h1><p class="sub">${r.drive.root.replace("\\", "")} 남은 공간 ${size(r.drive.free)}, 정리 후 ${size(r.drive.free + can)}</p></div>
-      <button class="main" data-do="tab" data-v="clean">정리할 파일 보기</button></header>
+  const info = z ? `${z.name} ${size(z.size)}. ${z.note || (z.dust ? `정리 가능 ${size(z.dust)}` : "정리할 파일 없음")}` : state.after ? "정리 후 예상 모습" : can ? "노란색: 정리 가능한 파일" : "칸 넓이는 용량입니다.";
+  return html`<header class="split"><div><h1>${can ? `${size(can)} 정리 가능` : "정리할 파일 없음"}</h1><p class="sub">${r.drive.root.replace("\\", "")} 남은 공간 ${size(r.drive.free)}${can > 0 && `, 정리 후 ${size(r.drive.free + can)}`}</p></div>
+      <button class="main" data-do="tab" data-v="clean">${can ? "정리할 파일 보기" : "용량 자세히 보기"}</button></header>
     ${room(r)}
-    <div class="split"><p class="key" aria-live="polite"><i class="dust"></i>${info}</p>${can > 0 && html`<button data-do="after" aria-pressed="${state.after}">${state.after ? "현재 보기" : "정리 후 보기"}</button>`}</div>
+    <div class="split"><p class="key" aria-live="polite">${can > 0 && !state.after && html`<i class="dust"></i>`}${info}</p>${can > 0 && html`<button data-do="after" aria-pressed="${state.after}">${state.after ? "현재 보기" : "정리 후 보기"}</button>`}</div>
     <div class="split foot"><p class="sub">파일 ${num(r.files)}개, ${time(r.elapsedMs)} 소요${r.denied ? `, 접근이 막힌 폴더 ${num(r.denied)}개 제외` : ""}${r.compareSkipped ? ", 중복 비교 건너뜀" : ""}</p><button data-do="again">다시 스캔</button></div>`;
 }
 
@@ -132,7 +132,7 @@ function mapView(d: DirView): Html {
 function cleanView(r: Report): Html {
   const tab = (v: "list" | "map", t: string) => html`<button data-do="view" data-v="${v}" aria-pressed="${state.view === v}">${t}</button>`;
   const part = (title: string, note: string, list: Finding[]) => list.length > 0 && html`<h3>${title}<span class="sub">${note}</span></h3><div class="card">${list.map(findingView)}</div>`;
-  return html`<header class="split"><div><h1>${size(r.safe + r.check)} 정리 가능</h1><p class="sub">안전 ${size(r.safe)}, 확인 필요 ${size(r.check)}</p></div><div class="seg" role="group" aria-label="보기 방식">${tab("list", "찾은 항목")}${tab("map", "폴더 지도")}</div></header>
+  return html`<header class="split"><div><h1>${r.safe + r.check ? `${size(r.safe + r.check)} 정리 가능` : "정리할 파일 없음"}</h1><p class="sub">안전 ${size(r.safe)}, 확인 필요 ${size(r.check)}</p></div><div class="seg" role="group" aria-label="보기 방식">${tab("list", "찾은 항목")}${tab("map", "폴더 지도")}</div></header>
     ${state.view === "map" ? (state.dir ? mapView(state.dir) : html`<p>폴더 정보를 읽을 수 없습니다.</p>`) : html`
       <p class="notice">이 버전은 찾기만 합니다. 삭제 기능은 아직 없습니다.</p>
       ${part("정리 가능", "용량이 큰 순서", r.findings.filter((f) => f.counted))}

@@ -16,9 +16,8 @@ Windows 11에서 낭비되는 저장 공간을 찾고, 무엇인지 쉬운 말�
 
 ## 실행
 
-1. [Actions](../../actions)에서 가장 최근에 성공한 "Windows 빌드"를 엽니다. GitHub 로그인이 필요합니다.
-2. 아래쪽 `Undummy-Windows`를 내려받아 압축을 풉니다.
-3. `Undummy_..._x64-setup.exe`를 더블클릭합니다.
+1. [Releases](../../releases)에서 가장 최근 버전의 `Undummy_..._x64-setup.exe`를 내려받습니다.
+2. 파일을 더블클릭해 설치합니다. 관리자 권한은 필요 없습니다.
 
 코드 서명이 없어서 Windows가 "알 수 없는 게시자" 경고를 표시할 수 있습니다.
 

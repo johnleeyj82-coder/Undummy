@@ -1,0 +1,14 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "Undummy",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 640,
+        "additionalBrowserArgs": "--remote-debugging-port=9333"
+      }
+    ]
+  }
+}

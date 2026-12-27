@@ -178,7 +178,7 @@ mod win {
         out.push(spec("windows-logo", "Windows", os.as_ref().and_then(|o| o.caption.as_ref()).map(|c| c.replace("Microsoft ", "")), vec![
             version,
             os.as_ref().and_then(|o| o.build_number.as_ref()).map(|b| format!("빌드 {b}")),
-            os.as_ref().and_then(|o| o.arch.clone()),
+            os.as_ref().and_then(|o| o.arch.as_ref()).map(|a| a.replace("-bit", "비트")),
         ]));
         out
     }
