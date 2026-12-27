@@ -145,7 +145,7 @@ try {
   await page.waitForSelector("[data-do=gopt][data-v=power]");
   const polite = page.locator("[data-do=polite]").first();
   if (await polite.count()) await polite.click();
-  await page.waitForTimeout(6000);
+  await page.waitForTimeout(20_000);
   await shot("18-game");
   const fake = `${dir}\\cs2.exe`;
   copyFileSync("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", fake);

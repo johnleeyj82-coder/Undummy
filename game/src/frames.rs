@@ -201,7 +201,8 @@ mod win {
                 return Err(e.trim().into());
             }
             f.line(&mut cols, &line);
-            if cols.is_some() {
+            // 표는 화면에 무언가 그려질 때부터 온다. 그 전에 오는 빈 줄은 측정이 켜졌다는 뜻이다.
+            {
                 let mut i = f.0.lock().unwrap();
                 if i.turn == turn && i.state == State::Asking {
                     i.state = State::On;
@@ -229,17 +230,29 @@ mod win {
         if blake3::hash(&b).to_hex().as_str() != HASH {
             return Err("프레임 측정 파일이 원본과 다릅니다. 앱을 다시 설치하십시오.");
         }
-        let mut child = Command::new(&exe)
-            .args(["--output_stdout", "--no_console_stats", "--v1_metrics", "--no_track_input", "--session_name", "Undummy", "--stop_existing_session"])
+        // 그래픽카드 작업 시간까지 재고, 그렇게는 값이 오지 않는 컴퓨터면 프레임 간격만 잰다.
+        if !record(&exe, &[], pipe)? {
+            record(&exe, &["--no_track_gpu", "--no_track_display"], pipe)?;
+        }
+        Ok(())
+    }
+
+    /// 앱이 꺼질 때까지 잰다. `more`가 비었는데 15초 동안 값이 없으면 멈추고 false.
+    fn record(exe: &std::path::Path, more: &[&str], pipe: &Arc<Mutex<File>>) -> Result<bool, &'static str> {
+        let mut child = Command::new(exe)
+            .args(["--output_stdout", "--no_console_stats", "--v1_metrics", "--no_track_input", "--session_name", "Undummy", "--stop_existing_session"]).args(more)
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW).spawn()
             .map_err(|_| "프레임 측정 프로그램을 실행하지 못했습니다.")?;
         let out = child.stdout.take().ok_or("프레임 측정을 시작하지 못했습니다.")?;
-        let (gone, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let flags = Arc::new([const { AtomicBool::new(false) }; 3]);
+        let [gone, done, some] = &*flags;
         let reader = {
-            let (gone, done, pipe) = (gone.clone(), done.clone(), pipe.clone());
+            let (flags, pipe) = (flags.clone(), pipe.clone());
             std::thread::spawn(move || {
+                let [gone, done, some] = &*flags;
                 let (mut r, mut line) = (BufReader::new(out), vec![]);
                 while matches!(r.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+                    some.store(true, Relaxed);
                     if !gone.load(Relaxed) && pipe.lock().unwrap().write_all(&line).is_err() {
                         gone.store(true, Relaxed);
                     }
@@ -248,16 +261,18 @@ mod win {
                 done.store(true, Relaxed);
             })
         };
+        let begin = Instant::now();
+        let empty = || more.is_empty() && !some.load(Relaxed) && begin.elapsed() > Duration::from_secs(15);
         // 앱이 꺼지면 빈 줄을 쓸 수 없게 되고, 그때 측정도 끝낸다.
-        while !gone.load(Relaxed) && !done.load(Relaxed) {
+        while !gone.load(Relaxed) && !done.load(Relaxed) && !empty() {
             std::thread::sleep(Duration::from_secs(1));
             if pipe.lock().unwrap().write_all(b"\n").is_err() {
                 gone.store(true, Relaxed);
             }
         }
-        let early = done.load(Relaxed);
+        let (left, early) = (gone.load(Relaxed), done.load(Relaxed));
         // Windows에 기록이 계속 남지 않게 측정 세션을 닫는다.
-        let _ = Command::new(&exe).args(["--session_name", "Undummy", "--terminate_existing_session"]).creation_flags(NO_WINDOW).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = Command::new(exe).args(["--session_name", "Undummy", "--terminate_existing_session"]).creation_flags(NO_WINDOW).stdout(Stdio::null()).stderr(Stdio::null()).status();
         for _ in 0..30 {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 break;
@@ -267,7 +282,10 @@ mod win {
         let _ = child.kill();
         let _ = child.wait();
         let _ = reader.join();
-        if early { Err("프레임 측정이 시작되자마자 끝났습니다. 다른 성능 측정 프로그램을 끄고 다시 켜십시오.") } else { Ok(()) }
+        if early && !left {
+            return Err("프레임 측정이 중간에 끝났습니다. 다른 성능 측정 프로그램을 끄고 다시 켜십시오.");
+        }
+        Ok(left)
     }
 }
 
