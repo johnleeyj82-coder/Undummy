@@ -50,6 +50,23 @@ pub fn list(dir: &Path) -> std::io::Result<Vec<Entry>> {
     Ok(out)
 }
 
+/// 파일 하나의 지금 상태.
+pub fn one(p: &Path) -> std::io::Result<Entry> {
+    let meta = std::fs::symlink_metadata(long(p))?;
+    let mut x = Entry {
+        name: p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        size: if meta.is_file() { meta.len() } else { 0 },
+        modified: secs(meta.modified()),
+        created: secs(meta.created()),
+        dir: meta.is_dir(),
+        link: meta.file_type().is_symlink(),
+        cloud_only: false,
+        hidden: false,
+    };
+    platform(&mut x, &meta, p.parent().unwrap_or(p));
+    Ok(x)
+}
+
 pub fn is_link(p: &Path) -> bool {
     std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false)
 }

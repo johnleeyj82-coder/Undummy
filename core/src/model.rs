@@ -63,6 +63,8 @@ pub struct Zone {
     pub locked: bool,
     pub path: Option<String>,
     pub note: String,
+    #[serde(skip)]
+    pub paths: Vec<std::path::PathBuf>,
 }
 
 #[derive(Clone, Debug, Serialize)]

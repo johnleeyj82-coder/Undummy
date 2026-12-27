@@ -15,7 +15,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 /// 이보다 작은 항목은 용량 지도에서 "작은 항목"으로 합친다.
 const TINY: u64 = rules::MB;
 /// 발견 하나에서 목록으로 보내는 최대 개수. 합계는 전체를 센다.
-const LISTED: usize = 500;
+const LISTED: usize = 2000;
 const WEIGHTS: [f64; 4] = [0.05, 0.65, 0.05, 0.25];
 const STAGES: [(&str, &str, &str); 4] = [
     ("caches", "캐시 위치 확인", "count"),
@@ -199,6 +199,65 @@ impl Scanner {
 
     pub fn report(&self) -> Option<Report> {
         self.shared.last.lock().unwrap().as_ref().map(|l| l.0.clone())
+    }
+
+    /// 휴지통으로 보낸 파일을 결과에 반영한다. 다시 스캔하지 않아도 목록이 맞는다.
+    /// 각 항목은 (발견 id, 경로, 크기, 파일 수).
+    pub fn sent(&self, gone: &[(String, String, u64, u64)]) {
+        let mut last = self.shared.last.lock().unwrap();
+        let Some((r, _, _)) = last.as_mut() else { return };
+        for (id, path, size, files) in gone {
+            let Some(f) = r.findings.iter_mut().find(|f| f.id == *id) else { continue };
+            f.size = f.size.saturating_sub(*size);
+            f.count = f.count.saturating_sub(*files);
+            if let Some(i) = f.items.iter().position(|i| i.path == *path) {
+                f.items.remove(i);
+            } else if let Some(i) = f.items.iter_mut().find(|i| Path::new(path).starts_with(&i.path)) {
+                i.size = i.size.saturating_sub(*size);
+            }
+            let copies: HashSet<u32> = f.items.iter().filter(|i| !i.keep).filter_map(|i| i.group).collect();
+            f.items.retain(|i| i.group.is_none_or(|g| copies.contains(&g)));
+            let counted = f.counted;
+            let at = r.zones.iter().position(|z| z.paths.iter().any(|p| Path::new(path).starts_with(p)))
+                .or_else(|| r.zones.iter().position(|z| z.id == "rest"));
+            if let Some(z) = at {
+                r.zones[z].size = r.zones[z].size.saturating_sub(*size);
+                if counted {
+                    r.zones[z].dust = r.zones[z].dust.saturating_sub(*size);
+                }
+            }
+        }
+        r.findings.retain(|f| f.size > 0);
+        self.refresh_bin(r);
+    }
+
+    /// 휴지통 크기와 남은 공간을 다시 읽는다.
+    pub fn refresh(&self) {
+        if let Some((r, _, _)) = self.shared.last.lock().unwrap().as_mut() {
+            if let Some(d) = crate::env::drives(&self.env).into_iter().find(|d| d.root == r.drive.root && d.total > 0) {
+                r.drive = d;
+            }
+            self.refresh_bin(r);
+        }
+    }
+
+    fn refresh_bin(&self, r: &mut Report) {
+        if let Some((size, count)) = fsx::recycle_bin(Path::new(&r.drive.root)) {
+            r.findings.retain(|f| f.id != "bin");
+            if size > 0 {
+                r.findings.push(bin_finding(Path::new(&r.drive.root), size, count));
+                r.findings.sort_by(|a, b| b.size.cmp(&a.size));
+            }
+        }
+        let sum = |g: Grade| r.findings.iter().filter(|f| f.counted && f.grade == g).map(|f| f.size).sum();
+        (r.safe, r.check) = (sum(Grade::Safe), sum(Grade::Check));
+        let used = r.drive.total.saturating_sub(r.drive.free);
+        let shown: u64 = r.zones.iter().filter(|z| z.id != "rest").map(|z| z.size).sum();
+        let dusted: u64 = r.zones.iter().filter(|z| z.id != "rest").map(|z| z.dust).sum();
+        if let Some(z) = r.zones.iter_mut().find(|z| z.id == "rest") {
+            z.size = used.saturating_sub(shown).max(z.size.min(used));
+            z.dust = (r.safe + r.check).saturating_sub(dusted).min(z.size);
+        }
     }
 
     pub fn progress(&self) -> Progress {
@@ -388,16 +447,9 @@ impl Scanner {
             "앱이 작동 내용을 적어 둔 기록입니다. 30일 넘은 것만 골랐습니다.",
             "앱을 쓸수록 자동으로 쌓입니다.", "앱과 설정은 그대로입니다. 지난 오류를 분석할 때 쓸 기록만 사라집니다."), logs));
 
-        let mut bin = rules::finding("bin", Check, "trash", "휴지통", "이미 삭제해서 휴지통에 들어 있는 파일입니다.",
-            "휴지통을 비우기 전까지 용량을 그대로 차지합니다.", "비우면 복원할 수 없습니다.");
         if let Some((size, count)) = fsx::recycle_bin(&walk.root) {
-            bin.size = size;
-            bin.count = count;
-            if size > 0 {
-                bin.items.push(item(&walk.root.join("$Recycle.Bin"), size, None));
-            }
+            out.push(bin_finding(&walk.root, size, count));
         }
-        out.push(bin);
 
         let mut nm = rules::finding("modules", Check, "package", "오래된 프로젝트의 node_modules",
             "개발 프로젝트가 내려받은 라이브러리 폴더입니다. 180일 넘게 작업하지 않은 프로젝트만 골랐습니다.",
@@ -510,13 +562,13 @@ impl Scanner {
         for (id, name, locked, note, paths) in groups.drain(..) {
             // OneDrive 안으로 옮긴 바탕 화면처럼 겹치는 경로는 한 번만 센다.
             let size = paths.iter().filter_map(|p| find(tree, root, p)).map(|n| n.size).sum();
-            zones.push(Zone { id: id.into(), name: name.into(), size, dust: 0, locked, path: paths.first().map(|p| p.to_string_lossy().into_owned()), note: note.into() });
+            zones.push(Zone { id: id.into(), name: name.into(), size, dust: 0, locked, path: paths.first().map(|p| p.to_string_lossy().into_owned()), note: note.into(), paths: paths.clone() });
             let z = zones.last_mut().unwrap();
             z.dust = if locked { 0 } else { dust(findings, &paths) };
         }
         for (name, p) in own {
             let size = find(tree, root, &p).map_or(0, |n| n.size);
-            zones.push(Zone { id: format!("dir:{name}"), dust: dust(findings, std::slice::from_ref(&p)), path: Some(p.to_string_lossy().into_owned()), name, size, locked: false, note: String::new() });
+            zones.push(Zone { id: format!("dir:{name}"), dust: dust(findings, std::slice::from_ref(&p)), path: Some(p.to_string_lossy().into_owned()), name, size, locked: false, note: String::new(), paths: vec![p] });
         }
         zones.retain(|z| z.size > 0);
         zones.sort_by(|a, b| b.size.cmp(&a.size));
@@ -528,11 +580,20 @@ impl Scanner {
         if used > shown {
             zones.push(Zone {
                 id: "rest".into(), name: "그 외".into(), size: used - shown, dust: all.saturating_sub(dusted).min(used - shown),
-                locked: false, path: None, note: "작은 폴더와 Windows 예약 공간".into(),
+                locked: false, path: None, note: "작은 폴더, 휴지통, Windows 예약 공간".into(), paths: vec![],
             });
         }
         zones
     }
+}
+
+fn bin_finding(root: &Path, size: u64, count: u64) -> Finding {
+    let mut f = rules::finding("bin", Grade::Check, "trash", "휴지통", "이미 삭제해서 휴지통에 들어 있는 파일입니다.",
+        "휴지통을 비우기 전까지 용량을 그대로 차지합니다.", "비우면 복원할 수 없습니다.");
+    f.size = size;
+    f.count = count;
+    f.items.push(Item { path: root.join("$Recycle.Bin").to_string_lossy().into_owned(), size, changed: None, group: None, keep: false, cloud: false });
+    f
 }
 
 /// 이 경로들 안에서 정리 가능한 용량. 목록이 잘린 항목은 비율로 맞춘다.

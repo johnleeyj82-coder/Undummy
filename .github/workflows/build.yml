@@ -24,8 +24,8 @@ jobs:
           key: windows-${{ hashFiles('Cargo.lock') }}
       - run: npm --prefix ui ci
       - run: npm --prefix ui run build
-      - name: 스캔 테스트
-        run: cargo test -p undummy-core --locked
+      - name: 테스트
+        run: cargo test -p undummy-core -p undummy-clean --locked -- --nocapture
       - name: 설치 파일 만들기
         working-directory: app
         run: npx --yes @tauri-apps/cli@2 build

@@ -1,6 +1,6 @@
 [workspace]
-members = ["core", "app"]
-default-members = ["core"]
+members = ["core", "clean", "app"]
+default-members = ["core", "clean", "app"]
 resolver = "2"
 
 [profile.release]

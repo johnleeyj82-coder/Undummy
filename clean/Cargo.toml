@@ -1,0 +1,17 @@
+[package]
+name = "undummy-clean"
+version = "0.2.0"
+edition = "2021"
+description = "승인한 파일을 휴지통으로 보내고 복원"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+undummy-core = { path = "../core" }
+
+[target."cfg(windows)".dependencies]
+trash = "5.4.2"
+winreg = "0.56"
+
+[dev-dependencies]
+tempfile = "3"
