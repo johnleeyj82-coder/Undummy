@@ -212,7 +212,7 @@ struct System;
 impl Os for System {
     fn plan(&self) -> Option<u128> { None }
     fn set_plan(&self, _: u128) -> bool { false }
-    fn lower(&self, _: &Running) -> Option<u32> { None }
+    fn lower(&self, _: &Running, _: bool) -> Option<u32> { None }
     fn raise(&self, _: u32, _: i64, _: u32) {}
     fn keeps_plan(&self) -> bool { false }
 }
@@ -242,6 +242,11 @@ fn watch(s: &Shared, tell: impl Fn(Event)) {
         }
         tell(Event::Started);
         let done = play(s, &game, &mut meter, &mut boost);
+        // 마지막 몇 초 사이에 새로 뜬 프로그램까지 찾아서 되돌린다.
+        let set = s.settings.lock().unwrap().clone();
+        if set.boost {
+            boost.apply(&set, &game.exe, &perf::running());
+        }
         boost.revert();
         *s.live.lock().unwrap() = None;
         let played = done.filter(|d| d.secs >= SHORTEST).map(|d| {

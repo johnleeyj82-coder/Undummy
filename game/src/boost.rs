@@ -14,7 +14,8 @@ pub trait Os: Send {
     fn plan(&self) -> Option<u128>;
     fn set_plan(&self, plan: u128) -> bool;
     /// 우선순위를 낮추고 원래 값을 돌려준다. 이미 낮거나 바꿀 수 없으면 None.
-    fn lower(&self, p: &Running) -> Option<u32>;
+    /// `inherited`면 낮춰 둔 프로그램이 새로 띄운 것이라, 물려받은 낮은 값 대신 보통을 원래 값으로 본다.
+    fn lower(&self, p: &Running, inherited: bool) -> Option<u32>;
     fn raise(&self, pid: u32, created: i64, class: u32);
     /// 전원 계획을 바꾸면 오히려 느려지는 프로세서인지.
     fn keeps_plan(&self) -> bool;
@@ -42,22 +43,32 @@ pub struct Boost {
     os: Box<dyn Os>,
     file: PathBuf,
     now: Changed,
-    on: bool,
+    /// 적용 중인 설정과 적용을 시작한 시각.
+    on: Option<(Settings, i64)>,
+}
+
+/// Windows 프로세스 시작 시각과 같은 단위(1601년부터 100나노초).
+fn filetime() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| (d.as_nanos() / 100) as i64 + 116_444_736_000_000_000)
 }
 
 impl Boost {
     /// 지난번에 되돌리지 못한 변경이 남아 있으면 먼저 되돌린다.
     pub fn new(os: Box<dyn Os>, file: PathBuf) -> Boost {
         let now = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let mut b = Boost { os, file, now, on: false };
+        let mut b = Boost { os, file, now, on: None };
         b.revert();
         b
     }
 
     /// 게임 중에 몇 초마다 부른다. 새로 켜진 프로그램도 양보하게 한다.
     pub fn apply(&mut self, s: &Settings, game: &str, list: &[Running]) {
-        if !self.on {
-            self.on = true;
+        // 게임 중에 설정을 바꾸면 되돌린 뒤 새 설정으로 다시 적용한다.
+        if self.on.as_ref().is_some_and(|o| o.0 != *s) {
+            self.revert();
+        }
+        if self.on.is_none() {
+            self.on = Some((s.clone(), filetime()));
             // 전원 계획은 게임을 시작할 때 한 번만 바꾼다. 게임 중에 사용자가 바꾸면 그대로 둔다.
             if let Some(old) = self.os.plan().filter(|&p| s.power && p != FAST && !self.os.keeps_plan()) {
                 self.now.plan = Some(format!("{old:032x}"));
@@ -67,12 +78,14 @@ impl Boost {
                 }
             }
         }
+        let since = self.on.as_ref().map_or(i64::MAX, |o| o.1);
         for p in list {
             let known = self.now.lowered.iter().any(|l| l.0 == p.pid && l.1 == p.created.to_string());
             if known || p.exe == game || hands_off(&p.exe) || !s.polite.iter().any(|x| x.exe == p.exe) {
                 continue;
             }
-            if let Some(old) = self.os.lower(p) {
+            let inherited = p.created >= since && self.now.lowered.iter().any(|l| l.3 == p.exe);
+            if let Some(old) = self.os.lower(p, inherited) {
                 self.now.lowered.push((p.pid, p.created.to_string(), old, p.exe.clone()));
                 if !self.save() {
                     self.os.raise(p.pid, p.created, old);
@@ -93,7 +106,7 @@ impl Boost {
                 self.os.raise(pid, created, class);
             }
         }
-        self.on = false;
+        self.on = None;
         let _ = std::fs::remove_file(&self.file);
     }
 
@@ -128,7 +141,7 @@ mod tests {
     impl Os for Fake {
         fn plan(&self) -> Option<u128> { Some(self.0.lock().unwrap().0) }
         fn set_plan(&self, p: u128) -> bool { self.0.lock().unwrap().0 = p; true }
-        fn lower(&self, p: &Running) -> Option<u32> { self.0.lock().unwrap().1.insert(p.pid, 64).or(Some(32)) }
+        fn lower(&self, p: &Running, _: bool) -> Option<u32> { self.0.lock().unwrap().1.insert(p.pid, 64).or(Some(32)) }
         fn raise(&self, pid: u32, _: i64, class: u32) { self.0.lock().unwrap().1.insert(pid, class); }
         fn keeps_plan(&self) -> bool { self.0.lock().unwrap().2 }
     }
@@ -150,6 +163,9 @@ mod tests {
         b.apply(&settings(), "escapefromtarkov.exe", &list);
         assert_eq!(*os.0.lock().unwrap(), (FAST, BTreeMap::from([(1, 64)]), false));
         assert_eq!(b.active(), (true, vec!["chrome.exe".into()]));
+        // 게임 중에 고른 프로그램을 빼면 바로 돌아온다.
+        b.apply(&Settings { polite: vec![], ..settings() }, "escapefromtarkov.exe", &list);
+        assert_eq!(*os.0.lock().unwrap(), (FAST, BTreeMap::from([(1, 32)]), false));
         b.revert();
         assert_eq!(*os.0.lock().unwrap(), (5, BTreeMap::from([(1, 32)]), false));
         assert!(!d.path().join("b.json").exists());

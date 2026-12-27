@@ -77,7 +77,7 @@ impl Os for Windows {
         unsafe { PowerSetActiveScheme(std::ptr::null_mut(), &GUID::from_u128(p)) == 0 }
     }
 
-    fn lower(&self, p: &Running) -> Option<u32> {
+    fn lower(&self, p: &Running, inherited: bool) -> Option<u32> {
         if hands_off(&p.exe) {
             return None;
         }
@@ -86,11 +86,12 @@ impl Os for Windows {
         unsafe {
             let old = GetPriorityClass(h);
             let ok = matches!(old, NORMAL_PRIORITY_CLASS | ABOVE_NORMAL_PRIORITY_CLASS | HIGH_PRIORITY_CLASS) && SetPriorityClass(h, BELOW_NORMAL_PRIORITY_CLASS) != 0;
-            if ok {
+            let child = inherited && old == BELOW_NORMAL_PRIORITY_CLASS;
+            if ok || child {
                 efficiency(h, true);
             }
             CloseHandle(h);
-            ok.then_some(old)
+            if child { Some(NORMAL_PRIORITY_CLASS) } else { ok.then_some(old) }
         }
     }
 
@@ -116,10 +117,11 @@ impl Os for Windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::windows::process::CommandExt;
 
     #[test]
     fn a_program_gets_its_priority_back() {
-        let mut c = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let mut c = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).creation_flags(NORMAL_PRIORITY_CLASS).stdout(std::process::Stdio::null()).spawn().unwrap();
         let p = undummy_core::perf::running().into_iter().find(|p| p.pid == c.id()).unwrap();
         let class = || {
             let h = open(p.pid, p.created).unwrap();
@@ -127,9 +129,11 @@ mod tests {
             unsafe { let v = GetPriorityClass(h); CloseHandle(h); v }
         };
         let was = class();
-        let old = Windows.lower(&p);
+        let old = Windows.lower(&p, false);
         assert_eq!((old, class()), (Some(was), BELOW_NORMAL_PRIORITY_CLASS));
-        assert_eq!(Windows.lower(&p), None);
+        assert_eq!(Windows.lower(&p, false), None);
+        // 낮춰 둔 프로그램이 새로 띄운 것도 끝나면 보통으로 돌아간다.
+        assert_eq!(Windows.lower(&p, true), Some(NORMAL_PRIORITY_CLASS));
         Windows.raise(p.pid, p.created, was);
         assert_eq!(class(), was);
         assert!(open(p.pid, p.created + 1).is_none());
