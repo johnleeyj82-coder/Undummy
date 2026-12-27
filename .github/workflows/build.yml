@@ -1,53 +1,26 @@
-name: Windows 빌드
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-permissions:
-  contents: read
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+name: 진단
+on: { push: { branches: [diag] } }
 jobs:
-  windows:
+  d:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm, cache-dependency-path: ui/package-lock.json }
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            target
-          key: windows-${{ hashFiles('Cargo.lock') }}
-      - run: npm --prefix ui ci
-      - run: npm --prefix ui run build
-      - name: 테스트
-        run: cargo test -p undummy-core -p undummy-clean -p undummy-find -p undummy-game --locked --no-fail-fast -- --nocapture
-      - name: 설치 파일 만들기
-        working-directory: app
-        run: npx --yes @tauri-apps/cli@2 build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Undummy-Windows
-          path: |
-            target/release/bundle/nsis/*.exe
-            target/release/undummy.exe
-          if-no-files-found: error
-      # 배포하는 앱에는 원격 디버깅이 없다. 확인용으로만 따로 빌드한다.
-      - name: 확인용 앱 빌드
-        working-directory: app
-        run: npx --yes @tauri-apps/cli@2 build --no-bundle --config ../e2e/tauri.json
-      - name: 앱을 켜서 스캔, 삭제, 복원, 찾기, 진단, 게임 확인
-        working-directory: e2e
-        timeout-minutes: 12
+      - shell: pwsh
         run: |
-          npm ci
-          node run.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screenshots
-          path: e2e/shots
+          $p='app/vendor/PresentMon.exe'
+          $g = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','e2e/game.ps1' -PassThru
+          "game $($g.Id)"
+          Start-Sleep 5
+          foreach ($a in @('--v1_metrics --no_track_input','')) {
+            "== $a"
+            $x = Start-Process $p -ArgumentList "--output_stdout --no_console_stats $a --session_name Undummy --stop_existing_session --timed 10 --terminate_after_timed" -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt
+            Start-Sleep 14
+            "exited $($x.HasExited)"
+            Get-Content e.txt | select -First 10
+            (Get-Content o.txt | measure).Count
+            Get-Content o.txt | select -First 4
+            Get-Content o.txt | % { $_.Split(',')[0..1] -join ',' } | group | % { "$($_.Name) $($_.Count)" }
+          }
+          Get-CimInstance Win32_VideoController | % Name
+          "alive $(!$g.HasExited)"
