@@ -1,0 +1,8 @@
+{
+  "name": "undummy-ui",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build" },
+  "dependencies": { "@tauri-apps/api": "^2.13.0" },
+  "devDependencies": { "@phosphor-icons/core": "^2.1.1", "typescript": "^7.1.2", "vite": "^8.4.6" }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "undummy-core"
+version = "0.1.0"
+edition = "2021"
+description = "Undummy의 읽기 전용 디스크 스캔"
+
+[dependencies]
+blake3 = "1.8"
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Graphics_Gdi", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+winreg = "0.56"
+wmi = "0.18.4"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
