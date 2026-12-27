@@ -21,14 +21,17 @@ pub trait Os: Send {
     fn keeps_plan(&self) -> bool;
 }
 
+pub fn anticheat(exe: &str) -> bool {
+    ["beservice", "battleye", "easyanticheat", "vgc", "vgtray", "xigncode", "faceit"].iter().any(|p| exe.starts_with(p))
+}
+
 /// 게임, 안티치트, 음성 채팅, 녹화, Windows, 이 앱은 우선순위를 바꾸지 않는다.
 pub fn hands_off(exe: &str) -> bool {
     const NAMES: [&str; 32] = ["undummy.exe", "msedgewebview2.exe", "presentmon.exe", "discord.exe", "ts3client_win64.exe", "teamspeak.exe", "mumble.exe", "obs64.exe", "obs32.exe",
         "nvcontainer.exe", "nvidia overlay.exe", "nvidia share.exe", "radeonsoftware.exe", "amdrsserv.exe", "medal.exe", "audiodg.exe", "explorer.exe", "dwm.exe",
         "svchost.exe", "csrss.exe", "winlogon.exe", "services.exe", "lsass.exe", "wininit.exe", "smss.exe", "system", "registry", "memory compression",
         "msmpeng.exe", "steam.exe", "bsglauncher.exe", "voicemeeter.exe"];
-    const PARTS: [&str; 7] = ["beservice", "battleye", "easyanticheat", "vgc", "vgtray", "xigncode", "faceit"];
-    exe.is_empty() || game_name(exe).is_some() || NAMES.contains(&exe) || PARTS.iter().any(|p| exe.starts_with(p))
+    exe.is_empty() || game_name(exe).is_some() || NAMES.contains(&exe) || anticheat(exe)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

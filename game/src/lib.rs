@@ -306,7 +306,9 @@ fn play(s: &Shared, game: &Running, meter: &mut Meter, boost: &mut Boost) -> Opt
 
 fn tick(x: Sample, game: &str, t: u32, front: bool, temp: Option<u32>, frames: Vec<(f32, f32)>) -> Tick {
     let game_io = x.apps.iter().find(|a| a.exe == game).map_or(0, |a| a.io);
-    let mut others: Vec<App> = x.apps.into_iter().filter(|a| a.exe != game && a.exe != "undummy.exe" && (a.cpu >= 0.5 || a.io >= 1_000_000)).collect();
+    // 화면 표시는 게임 화면을 내보내는 일이라 게임이 멈추면 같이 튄다. 원인으로 세지 않는다.
+    let mut others: Vec<App> = x.apps.into_iter().filter(|a| ![game, "undummy.exe", "Windows 화면 표시"].contains(&a.exe.as_str()) && (a.cpu >= 0.5 || a.io >= 1_000_000)).collect();
+    others.iter_mut().filter(|a| boost::anticheat(&a.exe)).for_each(|a| a.system = true);
     others.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
     Tick { t, front, cpu: x.cpu, gpu: x.gpu, disk: x.disk, mem: x.mem, paging: x.paging, vram: x.vram, clock: x.clock, temp, others, game_io, frames }
 }

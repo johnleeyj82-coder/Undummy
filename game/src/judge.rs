@@ -60,6 +60,9 @@ pub struct Stutter {
     pub cause: Cause,
     /// 다른 프로그램이 원인이면 그 이름.
     pub who: Option<String>,
+    /// Windows나 안티치트면 끄라고 안내하지 않는다.
+    #[serde(default)]
+    pub system: bool,
 }
 
 fn middle(mut v: Vec<f32>) -> Option<f32> {
@@ -88,20 +91,20 @@ pub fn detect(past: &[Tick], vram_total: Option<u64>) -> Option<Stutter> {
         if ms < (usual * 2.5).max(40.0) || ms >= LOADING_MS {
             return None;
         }
-        let (cause, who) = found.unwrap_or((Cause::Inside, None));
-        return Some(Stutter { t: now.t, ms: Some(ms), cause, who });
+        let (cause, by) = found.unwrap_or((Cause::Inside, None));
+        return Some(Stutter { t: now.t, ms: Some(ms), cause, system: by.is_some_and(|a| a.system), who: by.map(|a| a.name.clone()) });
     }
     // 프레임을 못 재면 그래픽카드가 갑자기 놀고, 뚜렷한 이유도 있을 때만 센다.
     let usual = middle(before.iter().rev().take(20).filter_map(|t| t.gpu).collect())?;
     if usual < 40.0 || now.gpu? > usual * 0.5 {
         return None;
     }
-    let (cause, who) = found.filter(|(c, _)| !matches!(c, Cause::Gpu | Cause::Loading | Cause::Vram))?;
-    Some(Stutter { t: now.t, ms: None, cause, who })
+    let (cause, by) = found.filter(|(c, _)| !matches!(c, Cause::Gpu | Cause::Loading | Cause::Vram))?;
+    Some(Stutter { t: now.t, ms: None, cause, system: by.is_some_and(|a| a.system), who: by.map(|a| a.name.clone()) })
 }
 
 /// 앞뒤 1초를 함께 보고, 근거가 뚜렷한 것부터 고른다.
-fn attribute(now: &Tick, before: &[Tick], vram_total: Option<u64>) -> Option<(Cause, Option<String>)> {
+fn attribute<'a>(now: &'a Tick, before: &'a [Tick], vram_total: Option<u64>) -> Option<(Cause, Option<&'a App>)> {
     let prev = before.last()?;
     let both = [prev, now];
     let peak = |f: &dyn Fn(&Tick) -> Option<f32>| both.iter().filter_map(|t| f(t)).reduce(f32::max);
@@ -126,7 +129,7 @@ fn attribute(now: &Tick, before: &[Tick], vram_total: Option<u64>) -> Option<(Ca
         both.iter().flat_map(|t| &t.others).filter(|a| {
             let old = middle(before.iter().map(|t| t.others.iter().find(|o| o.exe == a.exe).map_or(0.0, |o| key(o) as f32)).collect()).unwrap_or(0.0);
             key(a) >= least && key(a) >= f64::from(old) * 2.5
-        }).max_by(|a, b| key(a).total_cmp(&key(b))).map(|a| a.name.clone())
+        }).max_by(|a, b| key(a).total_cmp(&key(b)))
     };
     if peak(&|t| t.disk).unwrap_or(0.0) >= 85.0 {
         if let Some(n) = jump(|a| a.io as f64, 20e6) {
@@ -275,6 +278,7 @@ pub fn explain(s: &Session) -> Vec<Finding> {
             }
         }
         who.sort_by_key(|w| std::cmp::Reverse(w.1));
+        let ours = list.iter().any(|x| x.who.is_some() && !x.system);
         let names = who.iter().take(3).map(|w| w.0).collect::<Vec<_>>().join(", ");
         let (title, detail, mut todo): (String, String, Vec<&str>) = match cause {
             Cause::Memory => ("메모리 부족".into(), format!("메모리가 거의 차서 디스크에서 다시 읽는 동안 멈췄습니다. 최고 {:.0}%까지 썼습니다(전체 {}GB).", s.mem_peak, (s.mem_total as f64 / (1u64 << 30) as f64).round()),
@@ -288,6 +292,14 @@ pub fn explain(s: &Session) -> Vec<Finding> {
             Cause::Loading => ("게임이 파일을 읽는 중".into(), "새 지역이나 물건을 불러오는 순간에 멈췄습니다.".into(), vec!["게임을 가장 빠른 SSD에 설치하십시오.", "하드디스크에 설치했다면 효과가 큽니다."]),
             Cause::Inside => ("게임 안쪽 처리".into(), "그 순간 컴퓨터 쪽 수치는 평소와 같았습니다. 게임 자체의 처리나 서버 지연일 수 있고, 여기서는 구분할 수 없습니다.".into(), vec![]),
         };
+        if matches!(cause, Cause::OtherDisk | Cause::OtherCpu) {
+            if !ours {
+                todo.clear();
+            }
+            if list.iter().any(|x| x.system) {
+                todo.push("Windows나 안티치트가 하는 작업은 끄지 마십시오. 게임 전에 Windows 업데이트를 끝내 두면 줄어듭니다.");
+            }
+        }
         if tarkov {
             match cause {
                 Cause::Memory => todo.extend(["타르코프 설정에서 'Automatic RAM Cleaner'를 켜십시오.", "두세 판마다 게임을 다시 켜면 쌓인 메모리가 비워집니다."]),
@@ -355,6 +367,14 @@ mod tests {
     }
 
     #[test]
+    fn never_tells_to_close_a_windows_program() {
+        let s = play(|k| { slow(k); k.others = vec![App { system: true, ..app("업데이트", "Windows 업데이트", 40.0, 0) }] });
+        assert_eq!(only(&s), (Cause::OtherCpu, Some("Windows 업데이트")));
+        let f = &explain(&s)[0];
+        assert!(f.todo.len() == 1 && f.todo[0].contains("끄지 마십시오"), "{f:?}");
+    }
+
+    #[test]
     fn loading_screens_and_other_windows_do_not_count() {
         assert!(play(|k| k.frames.push((9000.0, 5.0))).stutters.is_empty());
         assert!(play(|k| { slow(k); k.front = false }).stutters.is_empty());
@@ -385,7 +405,7 @@ mod tests {
     #[test]
     fn the_report_starts_with_the_most_common_cause() {
         let mut s = Session { exe: "escapefromtarkov.exe".into(), measured: true, mem_peak: 97.0, mem_total: 16 * G, ..Session::default() };
-        let add = |c, n: u32| (0..n).map(move |t| Stutter { t: t * 5, ms: Some(90.0), cause: c, who: None });
+        let add = |c, n: u32| (0..n).map(move |t| Stutter { t: t * 5, ms: Some(90.0), cause: c, who: None, system: false });
         s.stutters = add(Cause::Inside, 1).chain(add(Cause::Memory, 4)).collect();
         let f = explain(&s);
         assert_eq!((f[0].title.as_str(), f[0].count, f[0].sure, f[1].sure), ("메모리 부족", 4, true, false));
