@@ -85,13 +85,13 @@ function room(r: Report): Html {
   const fw = (free / (free + used)) * W, pc = (v: number, t: number) => `${((v / t) * 100).toFixed(3)}%`;
   return html`<div class="room" style="height:${H + 20}px">
     ${treemap(zones, 0, 0, W - fw, H).map(({ item: z, x, y, w, h }) => {
-      const dh = z.size ? (z.dust / z.size) * h : 0, name = w > 76 && h - dh > 58, row = !name && w > 150 && h - dh > 30;
+      const dh = z.size ? (z.dust / z.size) * h : 0, name = w > 84 && h - dh > 58, row = !name && w > 150 && h - dh > 30;
       const label = `${z.name} ${size(z.size)}${z.dust ? `, 정리 가능 ${size(z.dust)}` : ""}`;
       return html`<button class="zone ${z.locked ? "locked" : ""}" data-do="zone" data-v="${z.id}" aria-pressed="${state.zone === z.id}" aria-label="${label}" title="${label}" style="left:${pc(x, W)};top:${pc(y, H)};width:${pc(w, W)};height:${pc(h, H)}">
-        <span class="box">${(name || row) && html`<span class="name ${row ? "row" : ""}"><span>${z.locked && icon("lock-simple", 16)}${z.name}</span><b class="${w < 110 ? "s" : ""}">${size(z.size)}</b></span>`}
-        ${dh > 0 && html`<span class="dust" style="height:${pc(dh, h)}">${dh > 24 && w > 76 && size(z.dust)}</span>`}</span></button>`;
+        <span class="box">${(name || row) && html`<span class="name ${row ? "row" : ""}"><span>${z.locked && icon("lock-simple", 16)}<span>${z.name}</span></span><b class="${w < 110 ? "s" : ""}">${size(z.size)}</b></span>`}
+        ${dh > 0 && html`<span class="dust" style="height:${pc(dh, h)}">${dh > 19 && w > 76 && size(z.dust)}</span>`}</span></button>`;
     })}
-    <div class="free" style="width:${pc(fw, W)}">${fw > 84 && html`빈 공간<b>${size(free)}</b>`}</div></div>`;
+    <div class="free" style="width:${pc(fw, W)}">${fw > 62 && html`빈 공간<b class="${fw < 90 ? "s" : ""}">${size(free)}</b>`}</div></div>`;
 }
 
 function homeView(r: Report): Html {
@@ -110,7 +110,7 @@ function findingView(f: Finding): Html {
   return html`<section class="find"><div class="top">${icon(f.icon, 26)}<h2>${f.title}</h2>${grade(f.grade)}${f.guess && html`<span class="grade">추정</span>`}<b class="gb">${size(f.size)}</b></div>
     <p>${f.what} <span class="sub">${f.why}</span></p><p>${f.effect}</p>
     ${cloud && html`<p class="cloud">${icon("cloud", 20)}클라우드 동기화 파일이 있습니다. 지우면 다른 기기에서도 사라질 수 있습니다.</p>`}
-    <button class="link" data-do="open" data-v="${f.id}" aria-expanded="${open}">${open ? "목록 접기" : `파일 ${num(f.count)}개 위치 보기`}</button>
+    <button class="link" data-do="open" data-v="${f.id}" aria-expanded="${open}">${open ? "목록 접기" : `파일 ${num(f.count)}개, 위치 보기`}</button>
     ${open && html`<ul class="files">${f.items.map((i) => { const first = i.group !== group; group = i.group; return html`<li class="${first && i.group != null ? "first" : ""}"><span class="p">${i.path}${i.keep && html` <em>원본, 유지</em>`}${i.cloud && html` <em>클라우드</em>`}</span><span class="sub">${date(i.changed)}</span><b>${size(i.size)}</b><button class="ic" data-do="show" data-v="${i.path}" aria-label="폴더에서 보기" title="폴더에서 보기">${icon("folder-open", 20)}</button></li>`; })}</ul>
       ${f.items.length >= 400 && html`<p class="sub">용량이 큰 파일부터 ${num(f.items.length)}개만 표시합니다.</p>`}`}</section>`;
 }
@@ -122,7 +122,7 @@ function mapView(d: DirView): Html {
   return html`<div class="crumb">${d.parent && html`<button data-do="dir" data-v="${d.parent}">${icon("arrow-left", 20)}상위 폴더</button>`}<b class="p">${d.path}</b><span class="sub">${size(d.size)}</span></div>
     <div class="room plain" style="height:${H}px">${treemap(items, 0, 0, W, H).map(({ item: { r, size: n }, x, y, w, h }) => {
       const label = r ? `${r.name} ${size(n)}` : `작은 항목 ${size(n)}`, pos = `left:${(x / W) * 100}%;top:${(y / H) * 100}%;width:${(w / W) * 100}%;height:${(h / H) * 100}%`;
-      const inner = html`<span class="box">${w > 70 && h > 50 && html`<span class="name"><span>${r?.name ?? "작은 항목"}</span><b class="s">${size(n)}</b></span>`}</span>`;
+      const inner = html`<span class="box">${w > 70 && h > 50 && html`<span class="name"><span><span>${r?.name ?? "작은 항목"}</span></span><b class="s">${size(n)}</b></span>`}</span>`;
       return r?.dir ? html`<button class="zone" data-do="dir" data-v="${r.path}" title="${label}" aria-label="${label}, 폴더 열기" style="${pos}">${inner}</button>`
         : r ? html`<button class="zone locked" data-do="show" data-v="${r.path}" title="${label}" aria-label="${label}, 폴더에서 보기" style="${pos}">${inner}</button>`
         : html`<div class="zone locked" title="${label}" style="${pos}">${inner}</div>`; })}</div>
@@ -172,7 +172,7 @@ async function poll() {
   if (p.phase === "done") {
     state.report = await api.report();
     state.dir = state.report && await api.children(state.report.drive.root);
-    say.textContent = "스캔 완료";
+    toast("스캔 완료");
   } else state.notice = p.error ?? (p.cancelled ? "스캔을 취소했습니다." : "");
   draw();
 }

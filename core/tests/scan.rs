@@ -53,7 +53,8 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (u64, Option<SystemTime>)> {
     let mut todo = vec![root.to_path_buf()];
     while let Some(d) = todo.pop() {
         for e in std::fs::read_dir(d).unwrap().flatten() {
-            let m = e.metadata().unwrap();
+            // 윈도우의 폴더 목록에는 늦게 갱신되는 시각이 들어 있어서 파일마다 직접 읽는다.
+            let m = std::fs::metadata(e.path()).unwrap();
             if m.is_dir() { todo.push(e.path()) }
             out.insert(e.path(), (if m.is_dir() { 0 } else { m.len() }, m.modified().ok()));
         }
