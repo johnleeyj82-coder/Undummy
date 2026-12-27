@@ -29,6 +29,17 @@ jobs:
       - name: 설치 파일 만들기
         working-directory: app
         run: npx --yes @tauri-apps/cli@2 build
+      - name: 앱을 켜서 스캔과 사양 확인
+        working-directory: e2e
+        timeout-minutes: 8
+        run: |
+          npm ci
+          node run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: e2e/shots
       - uses: actions/upload-artifact@v4
         with:
           name: Undummy-Windows

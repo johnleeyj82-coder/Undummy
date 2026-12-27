@@ -2,3 +2,4 @@
 node_modules
 /ui/dist
 /app/gen
+/e2e/shots
