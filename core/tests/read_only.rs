@@ -10,7 +10,7 @@ fn no_write_calls() {
     for f in dir("src").chain(dir("../find/src")) {
         let p = f.unwrap().path();
         let s = std::fs::read_to_string(&p).unwrap();
-        let s = s.split("#[cfg(test)]\nmod tests").next().unwrap();
+        let s = s.split("mod tests {").next().unwrap();
         read += 1;
         for b in banned {
             let own = usize::from(*b == *"create_dir" && p.ends_with("find/src/lib.rs"));

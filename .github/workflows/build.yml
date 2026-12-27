@@ -25,7 +25,7 @@ jobs:
       - run: npm --prefix ui ci
       - run: npm --prefix ui run build
       - name: 테스트
-        run: cargo test -p undummy-core -p undummy-clean -p undummy-find --locked -- --nocapture
+        run: cargo test -p undummy-core -p undummy-clean -p undummy-find --locked --no-fail-fast -- --nocapture
       - name: 설치 파일 만들기
         working-directory: app
         run: npx --yes @tauri-apps/cli@2 build
