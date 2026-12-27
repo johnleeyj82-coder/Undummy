@@ -355,7 +355,7 @@ fn read_contents(sh: &Shared, c: &Connection, set: &Settings) -> Res<()> {
     }
     if set.ocr {
         // 글자를 꺼내지 못한 PDF는 스캔한 문서일 수 있다. 아이콘처럼 작은 그림은 뺀다.
-        wants.push(format!("(NOT done&{OCR_DONE} AND ((ext IN ({}) AND size>20000) OR (ext='pdf' AND text IS NULL)))", list(query::IMAGES)));
+        wants.push(format!("(NOT done&{OCR_DONE} AND ((ext IN ({}) AND size>5000) OR (ext='pdf' AND text IS NULL)))", list(query::IMAGES)));
     }
     if wants.is_empty() {
         return Ok(());

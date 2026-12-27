@@ -109,7 +109,7 @@ fn finds_each_kind_once_and_changes_nothing() {
         assert!(!x.path.contains("System32") && !x.path.contains("Program Files"), "{}", x.path);
     }
     assert_eq!(r.zones.iter().map(|z| z.size).sum::<u64>(), r.bytes);
-    assert_eq!(r.zones.iter().map(|z| z.dust).sum::<u64>(), r.safe + r.check);
+    assert_eq!(r.zones.iter().map(|z| z.dust).sum::<u64>(), r.safe + r.check - get(&r, "bin").map_or(0, |b| b.size));
     assert!(r.zones.iter().all(|z| z.dust <= z.size && !(z.locked && z.dust > 0)));
 
     let p = s.progress();

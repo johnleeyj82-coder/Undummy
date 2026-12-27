@@ -8,26 +8,31 @@ use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::{DataWriter, IRandomAccessStream, InMemoryRandomAccessStream};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ};
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
 
 /// 스캔한 PDF는 앞쪽 몇 장만 읽는다.
 const PAGES: u32 = 5;
 
+/// COM을 앱이 끝날 때까지 켜 둔다. 스레드마다 켜고 끄면 기억해 둔 Windows 기능이 사라져 앱이 멈춘다.
+fn com() {
+    static ON: std::sync::Once = std::sync::Once::new();
+    // SAFETY: 돌려받은 값은 앱이 끝날 때까지 필요하므로 일부러 돌려주지 않는다.
+    ON.call_once(|| unsafe { let _ = CoIncrementMTAUsage(); });
+}
+
 /// 다른 작업을 느리게 하지 않도록 이 스레드의 순서를 뒤로 미룬다.
 pub fn background() {
     // SAFETY: 현재 스레드에만 적용된다.
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
     }
 }
 
 pub fn ocr_available() -> bool {
     std::thread::spawn(|| {
-        // SAFETY: 새 스레드의 COM을 준비한다.
-        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        com();
         OcrEngine::TryCreateFromUserProfileLanguages().is_ok()
     }).join().unwrap_or(false)
 }
@@ -57,6 +62,7 @@ fn read(engine: &OcrEngine, s: &IRandomAccessStream) -> windows::core::Result<St
 }
 
 pub fn ocr(path: &Path, ext: &str) -> Option<String> {
+    com();
     let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
     let s = stream(&std::fs::read(path).ok()?).ok()?;
     if ext != "pdf" {
@@ -80,9 +86,9 @@ pub fn ocr(path: &Path, ext: &str) -> Option<String> {
 }
 
 pub fn thumbnail(path: &Path, side: i32) -> Option<Vec<u8>> {
+    com();
     // SAFETY: 받은 비트맵은 크기를 확인해 읽고, 만든 GDI 개체는 모두 돌려준다.
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None).ok()?;
         let bmp = f.GetImage(SIZE { cx: side, cy: side }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).ok()?;
         let obj = HGDIOBJ(bmp.0);
