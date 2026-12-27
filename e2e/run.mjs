@@ -155,7 +155,7 @@ try {
   await shot("19-playing");
   console.log(await page.locator("#glive").innerText());
   if (plan() === before) throw new Error("고성능 전원이 적용되지 않음");
-  console.log("PresentMon 실행", running("PresentMon.exe"));
+  console.log("PresentMon 실행", running("PresentMon.exe"), await page.locator("#gopts .notice").allInnerTexts());
   await page.waitForTimeout(65_000);
   console.log(await page.locator("#glive").innerText());
   play.kill();
@@ -165,6 +165,7 @@ try {
   if (!(await page.locator(".causes").count())) await page.click("[data-do=played]");
   await shot("20-played");
   console.log(await page.locator("#main").innerText());
+  if (!(await page.locator(".fps .line").count()) || !(await page.locator(".fps .mark").count())) throw new Error("프레임이나 버벅임을 재지 못함");
   if (errors.length) throw new Error(errors.join("\n"));
 
   // 지켜보는 동안에는 창을 닫아도 남아 있고, 끄면 측정 프로그램도 함께 끝난다.

@@ -127,7 +127,7 @@ mod win {
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::*;
-    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_SHARE_READ, PIPE_ACCESS_INBOUND, SECURITY_IDENTIFICATION};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_SHARE_READ, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION};
     use windows_sys::Win32::System::Pipes::*;
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
 
@@ -159,16 +159,17 @@ mod win {
     fn listen(f: &Frames, turn: u64, stop: &AtomicBool) -> Result<(), String> {
         let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let name = format!("{PIPE}{}-{id:x}", std::process::id());
-        let failed = || "프레임 측정을 시작하지 못했습니다.".to_string();
+        let failed = |step: &str| format!("프레임 측정을 시작하지 못했습니다. ({step} {})", std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
+        // 읽기만 하지만, 연결된 뒤 기다리는 방식으로 바꾸려면 쓰기 권한도 있어야 한다.
         // SAFETY: 널로 끝나는 이름과 유효한 인자만 넘긴다. 핸들은 File이 닫는다.
         let pipe = unsafe {
-            let h = CreateNamedPipeW(wide(&name).as_ptr(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 1 << 20, 0, std::ptr::null());
+            let h = CreateNamedPipeW(wide(&name).as_ptr(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 1 << 20, 0, std::ptr::null());
             if h == INVALID_HANDLE_VALUE {
-                return Err(failed());
+                return Err(failed("파이프"));
             }
             (File::from_raw_handle(h), h)
         };
-        let me = std::env::current_exe().map_err(|_| failed())?;
+        let me = std::env::current_exe().map_err(|_| failed("위치"))?;
         // SAFETY: 널로 끝나는 문자열만 넘긴다. 여기서 Windows 권한 창이 뜬다.
         let r = unsafe { ShellExecuteW(std::ptr::null_mut(), wide("runas").as_ptr(), wide(&me.to_string_lossy()).as_ptr(), wide(&format!("--watch {name}")).as_ptr(), std::ptr::null(), 0) };
         if r as usize <= 32 {
@@ -178,14 +179,14 @@ mod win {
         // SAFETY: 위에서 만든 파이프 핸들이다.
         while unsafe { ConnectNamedPipe(pipe.1, std::ptr::null_mut()) } == 0 && unsafe { GetLastError() } != ERROR_PIPE_CONNECTED {
             if stop.load(Relaxed) || begin.elapsed() > Duration::from_secs(30) {
-                return Err(failed());
+                return Err(failed("연결"));
             }
             std::thread::sleep(Duration::from_millis(100));
         }
         let wait = PIPE_WAIT;
         // SAFETY: 같은 핸들의 읽기 방식만 바꾼다.
         if unsafe { SetNamedPipeHandleState(pipe.1, &wait, std::ptr::null(), std::ptr::null()) } == 0 {
-            return Err(failed());
+            return Err(failed("설정"));
         }
         let (mut cols, mut raw) = (None, vec![]);
         let mut r = BufReader::new(pipe.0);
@@ -231,7 +232,7 @@ mod win {
         let mut child = Command::new(&exe)
             .args(["--output_stdout", "--no_console_stats", "--v1_metrics", "--no_track_input", "--session_name", "Undummy", "--stop_existing_session"])
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW).spawn()
-            .map_err(|_| "프레임 측정을 시작하지 못했습니다.")?;
+            .map_err(|_| "프레임 측정 프로그램을 실행하지 못했습니다.")?;
         let out = child.stdout.take().ok_or("프레임 측정을 시작하지 못했습니다.")?;
         let (gone, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let reader = {
