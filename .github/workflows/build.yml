@@ -9,18 +9,23 @@ jobs:
       - shell: pwsh
         run: |
           $p='app/vendor/PresentMon.exe'
-          $g = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','e2e/game.ps1' -PassThru
+          $g = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','e2e/game.ps1' -PassThru -RedirectStandardError g.txt -RedirectStandardOutput g2.txt
           "game $($g.Id)"
-          Start-Sleep 5
-          foreach ($a in @('--v1_metrics --no_track_input','')) {
+          Start-Sleep 12
+          Get-Content g.txt,g2.txt | select -First 10
+          foreach ($a in @('--v1_metrics --no_track_input --no_track_gpu --no_track_display','--no_track_input --no_track_gpu --no_track_display','--v1_metrics')) {
             "== $a"
             $x = Start-Process $p -ArgumentList "--output_stdout --no_console_stats $a --session_name Undummy --stop_existing_session --timed 10 --terminate_after_timed" -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-            Start-Sleep 14
+            Start-Sleep 13
             "exited $($x.HasExited)"
             Get-Content e.txt | select -First 10
             (Get-Content o.txt | measure).Count
             Get-Content o.txt | select -First 4
             Get-Content o.txt | % { $_.Split(',')[0..1] -join ',' } | group | % { "$($_.Name) $($_.Count)" }
           }
+          "== file"
+          & $p --output_file f.csv --session_name U2 --stop_existing_session --timed 6 --terminate_after_timed 2>&1 | select -First 20
+          Get-Content f.csv | select -First 4
+          logman query providers | select-string "DXGI|DxgKrnl|D3D9"
           Get-CimInstance Win32_VideoController | % Name
           "alive $(!$g.HasExited)"
