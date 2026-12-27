@@ -1,9 +1,16 @@
 // 빌드한 앱을 실제로 켜서 스캔과 사양 화면까지 눌러 본다. Windows 전용.
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { chromium } from "playwright-core";
 
 mkdirSync("shots", { recursive: true });
+// 테스트용 폴더에 만든 중복 파일만 지우고 복원한다.
+const dir = "D:\\undummy-test", pair = [`${dir}\\원본.bin`, `${dir}\\사본.bin`], body = Buffer.alloc(6 << 20, "undummy");
+mkdirSync(dir, { recursive: true });
+pair.forEach((p) => writeFileSync(p, body));
+mkdirSync(`${homedir()}\\Documents`, { recursive: true });
+writeFileSync(`${homedir()}\\Documents\\메모.txt`, "임대차 계약서 보증금 오천만 원");
 const app = spawn("../target/release/undummy.exe");
 let browser;
 try {
@@ -46,12 +53,64 @@ try {
   await shot("6-specs");
   console.log(await page.locator(".specs").innerText());
 
+  // 삭제: 확인 두 번을 거쳐야만 옮겨지고, 정리 기록에서 되돌아온다.
+  await page.click("#nav [data-v=clean]");
+  await page.click("[data-do=view][data-v=list]");
+  for (const b of await page.locator("[data-do=pick]:checked").all()) await b.click();
+  await page.click("[data-do=open][data-v=duplicates]");
+  let target;
+  for (const p of pair) if (await page.locator("[data-do=pickfile]").evaluateAll((l, p) => { const e = l.find((x) => x.dataset.path === p); e?.click(); return !!e; }, p)) target = p;
+  if (!target) throw new Error("테스트용 중복 파일을 찾지 못함");
+  await shot("10-pick");
+  await page.click("[data-do=review]");
+  await page.waitForSelector("[data-do=agree]");
+  await page.click("[data-do=agree]");
+  await shot("11-review");
+  console.log(await page.locator(".sum").innerText());
+  if (!pair.every(existsSync)) throw new Error("확인하기 전에 옮겨짐");
+  await page.click("[data-do=next]");
+  await shot("12-ask");
+  await page.click("#ask button[value=no]");
+  await page.click("[data-do=next]");
+  if (!pair.every(existsSync)) throw new Error("취소했는데 옮겨짐");
+  await page.click("#ask button[value=yes]");
+  await page.waitForSelector("[data-do=tab][data-v=history]:not(#nav *)", { timeout: 30_000 });
+  await shot("13-done");
+  console.log(await status());
+  if (existsSync(target) || pair.filter(existsSync).length !== 1) throw new Error("고른 파일만 옮겨지지 않음");
+  await page.click("#nav [data-v=history]");
+  await page.waitForSelector("[data-do=restore]");
+  await shot("14-history");
+  await page.click("[data-do=restore]");
+  for (let i = 0; i < 40 && !existsSync(target); i++) await page.waitForTimeout(250);
+  if (!existsSync(target) || !readFileSync(target).equals(body)) throw new Error("복원되지 않음");
+  console.log("복원 확인", target);
+
+  await page.click("#nav [data-v=find]");
+  await page.waitForSelector("[data-do=opt]");
+  await shot("15-find");
+  await page.click("[data-do=opt][data-v=contents]");
+  await page.click("[data-do=fstart]");
+  await page.waitForSelector("#q", { timeout: 60_000 });
+  await page.waitForTimeout(3000);
+  await page.fill("#q", "오늘 저장한 계약서");
+  await page.waitForSelector(".hit");
+  await page.click(".hit .open");
+  await page.waitForTimeout(1000);
+  await shot("16-found");
+  console.log(await page.locator("#fstat").innerText(), await page.locator(".hit").first().innerText());
+
+  await page.click("#nav [data-v=health]");
+  await page.waitForTimeout(12_000);
+  await shot("17-health");
+  console.log(await page.locator("#main").innerText());
+
   // 파일이 아주 많은 C 드라이브: 진행률이 줄지 않는지 보고, 오래 걸리면 취소가 되는지 확인한다.
   await page.click("#nav [data-v=home]");
   await page.click("[data-do=again]");
   await start("C");
   let last = 0, done = false;
-  for (let i = 0; i < 16 && !done; i++) {
+  for (let i = 0; i < 10 && !done; i++) {
     await page.waitForTimeout(15_000);
     done = await page.locator(".room").isVisible();
     if (done) break;

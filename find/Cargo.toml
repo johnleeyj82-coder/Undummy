@@ -1,0 +1,24 @@
+[package]
+name = "undummy-find"
+version = "0.2.0"
+edition = "2021"
+description = "설명으로 파일 찾기. 이 컴퓨터 안에서만 색인하고 검색"
+
+[dependencies]
+cfb = "0.17.0"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+encoding_rs = "0.8.44"
+flate2 = "1.1.11"
+pdf-extract = "0.12.1"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0.230", features = ["derive"] }
+undummy-core = { path = "../core" }
+unicode-normalization = "0.1.26"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+png = "0.18.1"
+windows = { version = "0.62.2", features = ["Data_Pdf", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell_Common", "Win32_UI_Shell"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

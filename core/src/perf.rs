@@ -183,11 +183,11 @@ fn gb(b: u64) -> String {
     if b >= 1 << 30 { format!("{:.1}GB", b as f64 / (1u64 << 30) as f64) } else { format!("{}MB", b >> 20) }
 }
 
-/// 받침에 맞는 조사. 한글이 아니면 두 가지를 같이 적는다.
-fn josa(word: &str, with: &'static str, without: &'static str, both: &'static str) -> &'static str {
-    match word.chars().last() {
-        Some(c @ '가'..='힣') => if (c as u32 - 0xAC00).is_multiple_of(28) { without } else { with },
-        _ => both,
+/// "크롬이 메모리를 6.0GB 쓰고 있습니다." 한글 이름이 아니면 조사를 정할 수 없어 다르게 적는다.
+fn using(name: &str, what: &str, amount: &str) -> String {
+    match name.chars().last() {
+        Some(c @ '가'..='힣') => format!("{name}{} {what} {amount} 쓰고 있습니다.", if (c as u32 - 0xAC00).is_multiple_of(28) { "가" } else { "이" }),
+        _ => format!("{name}: {what} {amount} 쓰는 중"),
     }
 }
 
@@ -198,7 +198,7 @@ fn advice(a: &App) -> String {
     } else if BROWSERS.contains(&a.exe.as_str()) {
         "안 쓰는 탭을 닫으십시오.".into()
     } else {
-        format!("지금 쓰지 않으면 작업을 저장하고 {}{} 종료하십시오.", a.name, josa(&a.name, "을", "를", "을(를)"))
+        "지금 쓰지 않는 프로그램이면 작업을 저장하고 종료하십시오.".into()
     }
 }
 
@@ -213,7 +213,7 @@ pub fn judge(past: &[Sample], f: &Facts) -> Vec<Issue> {
         if avg >= 85.0 {
             let t = top(|a| a.mem as f64);
             add("mem", avg >= 90.0,
-                t.map_or("메모리가 거의 찼습니다.".into(), |a| format!("{}{} 메모리를 {} 쓰고 있습니다.", a.name, josa(&a.name, "이", "가", "이(가)"), gb(a.mem))),
+                t.map_or("메모리가 거의 찼습니다.".into(), |a| using(&a.name, "메모리를", &gb(a.mem))),
                 format!("전체 {} 중 {} 사용 중입니다. 메모리가 차면 프로그램을 바꿀 때마다 멈칫합니다.", gb(total), gb(used)),
                 t.map(advice).unwrap_or_default());
         }
@@ -221,7 +221,7 @@ pub fn judge(past: &[Sample], f: &Facts) -> Vec<Issue> {
     if let Some(avg) = mean(past, |s| s.cpu).filter(|v| *v >= 80.0) {
         let t = top(|a| f64::from(a.cpu));
         add("cpu", true,
-            t.map_or("프로세서 사용률이 높습니다.".into(), |a| format!("{}{} 프로세서를 {:.0}% 쓰고 있습니다.", a.name, josa(&a.name, "이", "가", "이(가)"), a.cpu)),
+            t.map_or("프로세서 사용률이 높습니다.".into(), |a| using(&a.name, "프로세서를", &format!("{:.0}%", a.cpu))),
             format!("최근 1분 평균 {avg:.0}%입니다. 영상 변환이나 압축 같은 작업 중이면 정상입니다."),
             t.map(advice).unwrap_or_default());
     }
@@ -495,6 +495,20 @@ mod win {
         })
     }
 
+    /// 흔히 부르는 이름.
+    fn known(exe: &str) -> Option<&'static str> {
+        Some(match exe {
+            "chrome.exe" => "크롬",
+            "msedge.exe" => "엣지",
+            "whale.exe" => "네이버 웨일",
+            "firefox.exe" => "파이어폭스",
+            "kakaotalk.exe" => "카카오톡",
+            "discord.exe" => "디스코드",
+            "steam.exe" | "steamwebhelper.exe" => "스팀",
+            _ => return None,
+        })
+    }
+
     impl Meter {
         pub fn new() -> Meter {
             Meter {
@@ -538,6 +552,7 @@ mod win {
                 let key = part.map_or_else(|| p.exe.clone(), Into::into);
                 let name = match part {
                     Some(n) => n.to_string(),
+                    None if known(&p.exe).is_some() => known(&p.exe).unwrap_or_default().to_string(),
                     None => self.names.entry(p.exe.clone()).or_insert_with(|| {
                         image(p.pid).and_then(|i| description(&i)).unwrap_or_else(|| p.exe.trim_end_matches(".exe").to_string())
                     }).clone(),

@@ -1,5 +1,5 @@
 // 브라우저에서 화면만 확인할 때 쓰는 예시 데이터. 앱에는 포함되지 않는다.
-import type { DirView, Drive, Finding, Progress, Report, Spec, Zone } from "./api";
+import type { DirView, Drive, Finding, Progress, FindStatus, Found, Health, Past, Pick, Plan, Report, Spec, Zone } from "./api";
 const G = 2 ** 30;
 const drive: Drive = { root: "C:\\", label: "", total: 476 * G, free: 55 * G, system: true };
 const zone = (id: string, name: string, size: number, dust = 0, locked = false): Zone => ({ id, name, size: size * G, dust: dust * G, locked, path: `C:\\${name}`, note: locked ? "시스템 파일이라 정리 대상에서 제외" : "" });
@@ -27,8 +27,38 @@ const progress = (): Progress => {
 };
 const specs: Spec[] = [["cpu", "프로세서", "AMD Ryzen 7 7700", "8코어 16스레드, 기본 3.8GHz"], ["graphics-card", "그래픽", "NVIDIA GeForce RTX 4060", "전용 메모리 8GB, 드라이버 32.0.15.6614"], ["memory", "메모리", "16GB", "DDR5 5600MT/s, 슬롯 4개 중 2개 사용"], ["hard-drive", "저장장치", "Samsung SSD 980", "NVMe SSD 512GB, 상태 정상"], ["circuitry", "메인보드", null, ""], ["monitor", "모니터", "2560 x 1440", "144Hz"], ["windows-logo", "Windows", "Windows 11 Home", "24H2, 빌드 26100, 64비트"]].map(([icon, label, value, detail]) => ({ icon, label, value, detail }) as Spec);
 
+const history: Past[] = [
+  { id: 2, at: 1.798e9, ended: 1.798e9, drive: "C:\\", items: [1, 2, 3].map((n) => ({ path: `C:\\Users\\demo\\Downloads\\setup-${n}.exe`, size: n * G, files: 1, title: "오래된 설치 파일", state: n === 3 ? "restored" : "sent" })) },
+  { id: 1, at: 1.79e9, ended: 1.79e9, drive: "C:\\", items: [{ path: "C:\\Users\\demo\\AppData\\Local\\Cache", size: G, files: 800, title: "브라우저 캐시", state: "gone" }] },
+];
+const wave = (base: number, amp: number) => Array.from({ length: 140 }, (_, i) => Math.max(0, Math.min(100, base + amp * Math.sin(i / 7) + (amp / 2) * Math.sin(i / 2.3) + ((Date.now() / 2000 + i) % 5))));
+const health = (): Health => ({ ready: true, every: 2, cpu: wave(22, 12), mem: wave(88, 2), disk: wave(8, 9), gpu: wave(14, 6), memUsed: 14.6 * G, memTotal: 16 * G, gpuTemp: 54, uptime: 9.3 * 86400,
+  apps: [["chrome.exe", "크롬", 6, 6.1, 4], ["Windows 서비스", "Windows 서비스", 1.2, 1.1, 0], ["code.exe", "Visual Studio Code", 3, 1.9, 1], ["kakaotalk.exe", "카카오톡", 0.3, 0.4, 0], ["dwm.exe", "Windows 화면 표시", 1, 0.2, 7]].map(([exe, name, cpu, mem, gpu], i) => ({ exe, name, cpu, mem: Number(mem) * G, gpu, io: 0, count: i ? 3 : 24, system: String(name).startsWith("Windows") })) as Health["apps"],
+  issues: [{ id: "mem", sure: true, title: "크롬이 메모리를 6.1GB 쓰고 있습니다.", detail: "전체 16.0GB 중 14.6GB 사용 중입니다. 메모리가 차면 프로그램을 바꿀 때마다 멈칫합니다.", todo: "안 쓰는 탭을 닫으십시오." }, { id: "uptime", sure: false, title: "9일 동안 다시 시작하지 않았습니다.", detail: "오래 켜 두면 프로그램이 돌려주지 않은 메모리가 쌓일 수 있습니다.", todo: "'시스템 종료'가 아니라 '다시 시작'을 누르십시오." }] });
+const st: FindStatus = { running: false, ready: false, files: 0, read: 0, toRead: 0, path: "", indexedAt: null, settings: { contents: false, ocr: false, extra: [] }, folders: ["Downloads", "Desktop", "Documents", "Pictures", "Videos"].map((n) => `C:\\Users\\demo\\${n}`), ocrAvailable: true, error: null };
+const search = (text: string, off: string[]): Found => ({ total: 128, chips: ([{ id: "date", what: "date", label: "작년 여름 (2025.6.1 ~ 2025.8.31)" }, { id: "kind", what: "kind", label: "PDF" }, { id: "w:계약서", what: "word", label: "계약서" }] as Found["chips"]).filter((c) => !off.includes(c.id)),
+  hits: text.includes("없") ? [] : ["임대차계약서_최종_진짜최종_수정본(2)_스캔_고해상도_다시보냄.pdf", "contract.pdf", "사진.jpg"].map((name, i) => ({ id: i + 1, name, path: `C:\\Users\\demo\\Downloads\\${name}`, ext: name.split(".").pop()!, size: 2.4e6 * (i + 1), date: 1.752e9, cloud: i === 1, all: true, why: ["이름에 '계약서'", "2025.7.14에 저장(작년 여름)"], snippet: i ? null : "…<b>임대인</b>과 임차인은 아래와 같이 계약서를 작성한다. 보증금 오천만 원…" })) });
+let work = 0;
+
 export async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   switch (cmd) {
+    case "plan": {
+      const parts = (args!.picks as Pick[]).map((p) => { const f = report.findings.find((x) => x.id === p.finding)!, t = f.items.filter((i) => !i.keep && (!p.paths || p.paths.includes(i.path))); return { ...f, files: t.length * 500, size: t.reduce((n, i) => n + i.size, 0), targets: t.map((i) => ({ path: i.path, size: i.size, files: 500, cloud: i.cloud })) }; });
+      return { token: 1, parts, size: parts.reduce((n, p) => n + p.size, 0), files: parts.reduce((n, p) => n + p.files, 0), cloud: true, room: 30 * G, fits: parts.length < 3, leftOut: [["C:\\Users\\demo\\a.mp4", "스캔한 뒤 바뀜"]] } satisfies Plan;
+    }
+    case "send": work = Date.now(); await wait(1500); work = 0; return { size: 48.1 * G, files: 2214, skipped: [["C:\\Users\\demo\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cache", "다른 프로그램이 사용 중"]], cancelled: false };
+    case "restore": return { size: G, files: 1, skipped: [["C:\\a.txt", "원래 자리에 같은 이름이 있음"]], cancelled: false };
+    case "work": return { running: work > 0, done: Date.now() - work, total: 1500, path: "C:\\Users\\demo\\AppData\\Local\\Temp\\x" };
+    case "history": return history;
+    case "bins": return [{ root: "C:\\", size: 3.2 * G, count: 214 }];
+    case "health": return health();
+    case "startups": return [["카카오톡", true], ["Microsoft Teams", true], ["Steam", false]].map(([name, on]) => ({ name, on }));
+    case "find_status": return { ...st };
+    case "find_start": st.ready = true; st.files = 48213; st.indexedAt = 1.7983e9; st.settings = args!.settings as FindStatus["settings"]; return true;
+    case "find_search": return search(String(args!.text), args!.off as string[]);
+    case "find_preview": return { text: "임대차 계약서\n임대인과 임차인은 아래와 같이 계약을 체결한다. ".repeat(12), image: null };
+    case "pick_folder": return "D:\\자료";
     case "drives": return [drive, { ...drive, root: "D:\\", total: 931 * G, free: 400 * G, system: false }];
     case "start": begun = Date.now(); cancelled = false; return true;
     case "progress": return progress();

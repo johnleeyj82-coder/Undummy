@@ -98,7 +98,8 @@ fn finds_each_kind_once_and_changes_nothing() {
     assert_eq!(size("unused"), 51);
     assert!(!get(&r, "unused").unwrap().counted);
     assert_eq!(r.safe / MB as u64, 7);
-    assert_eq!(r.check / MB as u64, 15);
+    // Windows에서는 실제 휴지통 크기도 더해진다.
+    assert_eq!(r.check / MB as u64 - size("bin"), 15);
 
     let d = get(&r, "duplicates").unwrap();
     assert_eq!(d.items.iter().filter(|i| i.keep).count(), 1);

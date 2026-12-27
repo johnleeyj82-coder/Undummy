@@ -1,43 +1,27 @@
-import { api, type DirView, type Drive, type Finding, type Progress, type Report, type Spec, type Zone } from "./api";
+import { api, type DirView, type Drive, type Progress, type Report, type Spec, type Zone } from "./api";
+import { $, type Actions, html, main, num, size, time, toast } from "./base";
+import * as clean from "./clean";
+import * as find from "./find";
+import * as health from "./health";
 import { Html, icon } from "./icons";
 import { treemap } from "./treemap";
 
-type Tab = "home" | "clean" | "specs";
-const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
-const nav = $("#nav"), main = $("#main"), say = $("#say");
-
-/** 넣는 값은 모두 글자로 처리한다. 파일 이름에 든 태그가 실행되지 않는다. */
-function html(parts: TemplateStringsArray, ...vals: unknown[]): Html {
-  const put = (v: unknown): string => v instanceof Html ? v.s : Array.isArray(v) ? v.map(put).join("") : v == null || v === false ? ""
-    : String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  return new Html(parts.reduce((s, p, i) => s + put(vals[i - 1]) + p));
-}
-
-const num = (n: number) => Math.round(n).toLocaleString("ko-KR");
-function size(b: number): string {
-  if (b >= 2 ** 30) return `${(b / 2 ** 30).toFixed(1)}GB`;
-  if (b >= 2 ** 20) return `${Math.round(b / 2 ** 20)}MB`;
-  return b >= 1024 ? `${Math.round(b / 1024)}KB` : `${b}B`;
-}
-const date = (t: number | null) => t ? new Date(t * 1000).toLocaleDateString("ko-KR") : "";
-const time = (ms: number) => { const s = Math.floor(ms / 1000); return s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${s % 60}초`; };
+type Tab = "home" | "clean" | "find" | "health" | "specs" | "history";
+const nav = $("#nav");
 
 const state = {
   tab: "home" as Tab, drives: [] as Drive[], root: "", progress: null as Progress | null, report: null as Report | null,
-  after: false, zone: "", open: new Set<string>(), view: "list" as "list" | "map", dir: null as DirView | null, specs: null as Spec[] | null, notice: "",
+  after: false, zone: "", view: "list" as "list" | "map", dir: null as DirView | null, specs: null as Spec[] | null, notice: "",
 };
 
-const GRADE = { safe: ["check-circle", "안전"], check: ["warning-circle", "확인 필요"], keep: ["lock-simple", "삭제 금지"] } as const;
-const grade = (g: Finding["grade"]) => html`<span class="grade ${g}">${icon(GRADE[g][0], 20)}${GRADE[g][1]}</span>`;
-
 function drawNav() {
-  const tabs: [Tab, string, string][] = [["home", "house-simple", "홈"], ["clean", "package", "용량 정리"], ["specs", "desktop-tower", "컴퓨터 사양"]];
+  const tabs: [Tab, string, string][] = [["home", "house-simple", "홈"], ["clean", "package", "용량 정리"], ["find", "magnifying-glass", "파일 찾기"], ["health", "pulse", "상태 진단"], ["specs", "desktop-tower", "컴퓨터 사양"], ["history", "clock-counter-clockwise", "정리 기록"]];
   nav.innerHTML = html`<b>Undummy</b>${tabs.map(([id, ic, name]) => html`<button data-do="tab" data-v="${id}" ${state.tab === id ? new Html('aria-current="page"') : ""}>${icon(ic)}${name}</button>`)}`.s;
 }
 
 function startView(): Html {
   const d = state.drives.find((x) => x.root === state.root);
-  return html`<header><h1>저장 공간 스캔</h1><p class="sub">파일을 읽기만 합니다. 삭제하거나 바꾸지 않습니다.</p></header>
+  return html`<header><h1>저장 공간 스캔</h1><p class="sub">스캔은 파일을 읽기만 합니다. 삭제는 목록을 확인한 뒤에만 합니다.</p></header>
     ${state.notice && html`<p class="notice">${state.notice}</p>`}
     <fieldset class="card pad"><legend>드라이브</legend>
       ${state.drives.map((x) => html`<label class="drive"><input type="radio" name="drive" value="${x.root}" ${x.root === state.root ? new Html("checked") : ""}>${icon("hard-drive")}<b>${x.root.replace("\\", "")}</b><span class="sub">전체 ${size(x.total)}, 남은 공간 ${size(x.free)}</span></label>`)}
@@ -46,6 +30,7 @@ function startView(): Html {
       <dt>읽는 것</dt><dd>파일의 이름, 크기, 날짜. 크기가 같은 5MB 이상 파일은 중복인지 확인하려고 내용도 읽습니다.</dd>
       <dt>전송</dt><dd>없음. 모든 작업은 이 컴퓨터 안에서만 합니다.</dd>
       <dt>권한</dt><dd>관리자 권한은 쓰지 않습니다. 접근이 막힌 폴더는 건너뛰고 개수를 알립니다.</dd></dl>
+    ${health.statusLine()}
     <div class="end"><button class="main" data-do="start" ${d ? "" : new Html("disabled")}>스캔 시작</button></div>`;
 }
 
@@ -101,18 +86,8 @@ function homeView(r: Report): Html {
       <button class="main" data-do="tab" data-v="clean">${can ? "정리할 파일 보기" : "용량 자세히 보기"}</button></header>
     ${room(r)}
     <div class="split"><p class="key" aria-live="polite">${can > 0 && !state.after && html`<i class="dust"></i>`}${info}</p>${can > 0 && html`<button data-do="after" aria-pressed="${state.after}">${state.after ? "현재 보기" : "정리 후 보기"}</button>`}</div>
+    ${health.statusLine()}
     <div class="split foot"><p class="sub">파일 ${num(r.files)}개, ${time(r.elapsedMs)} 소요${r.denied ? `, 접근이 막힌 폴더 ${num(r.denied)}개 제외` : ""}${r.compareSkipped ? ", 중복 비교 건너뜀" : ""}</p><button data-do="again">다시 스캔</button></div>`;
-}
-
-function findingView(f: Finding): Html {
-  const open = state.open.has(f.id), cloud = f.items.some((i) => i.cloud);
-  let group: number | null = null;
-  return html`<section class="find"><div class="top">${icon(f.icon, 26)}<h2>${f.title}</h2>${grade(f.grade)}${f.guess && html`<span class="grade">추정</span>`}<b class="gb">${size(f.size)}</b></div>
-    <p>${f.what} <span class="sub">${f.why}</span></p><p>${f.effect}</p>
-    ${cloud && html`<p class="cloud">${icon("cloud", 20)}클라우드 동기화 파일이 있습니다. 지우면 다른 기기에서도 사라질 수 있습니다.</p>`}
-    <button class="link" data-do="open" data-v="${f.id}" aria-expanded="${open}">${open ? "목록 접기" : `파일 ${num(f.count)}개, 위치 보기`}</button>
-    ${open && html`<ul class="files">${f.items.map((i) => { const first = i.group !== group; group = i.group; return html`<li class="${first && i.group != null ? "first" : ""}"><span class="p">${i.path}${i.keep && html` <em>원본, 유지</em>`}${i.cloud && html` <em>클라우드</em>`}</span><span class="sub">${date(i.changed)}</span><b>${size(i.size)}</b><button class="ic" data-do="show" data-v="${i.path}" aria-label="폴더에서 보기" title="폴더에서 보기">${icon("folder-open", 20)}</button></li>`; })}</ul>
-      ${f.items.length >= 400 && html`<p class="sub">용량이 큰 파일부터 ${num(f.items.length)}개만 표시합니다.</p>`}`}</section>`;
 }
 
 function mapView(d: DirView): Html {
@@ -131,14 +106,9 @@ function mapView(d: DirView): Html {
 
 function cleanView(r: Report): Html {
   const tab = (v: "list" | "map", t: string) => html`<button data-do="view" data-v="${v}" aria-pressed="${state.view === v}">${t}</button>`;
-  const part = (title: string, note: string, list: Finding[]) => list.length > 0 && html`<h3>${title}<span class="sub">${note}</span></h3><div class="card">${list.map(findingView)}</div>`;
+  if (clean.flow.step) return clean.flowView();
   return html`<header class="split"><div><h1>${r.safe + r.check ? `${size(r.safe + r.check)} 정리 가능` : "정리할 파일 없음"}</h1><p class="sub">안전 ${size(r.safe)}, 확인 필요 ${size(r.check)}</p></div><div class="seg" role="group" aria-label="보기 방식">${tab("list", "찾은 항목")}${tab("map", "폴더 지도")}</div></header>
-    ${state.view === "map" ? (state.dir ? mapView(state.dir) : html`<p>폴더 정보를 읽을 수 없습니다.</p>`) : html`
-      <p class="notice">이 버전은 찾기만 합니다. 삭제 기능은 아직 없습니다.</p>
-      ${part("정리 가능", "용량이 큰 순서", r.findings.filter((f) => f.counted))}
-      ${part("직접 확인할 파일", "필요한 파일일 수 있어 정리 가능 용량에서 제외", r.findings.filter((f) => !f.counted && f.grade !== "keep"))}
-      ${part("삭제 금지", "Undummy가 건드리지 않는 파일", r.findings.filter((f) => f.grade === "keep"))}
-      ${!r.findings.length && html`<p>찾은 항목이 없습니다.</p>`}`}`;
+    ${state.view === "map" ? (state.dir ? mapView(state.dir) : html`<p>폴더 정보를 읽을 수 없습니다.</p>`) : html`${clean.listView(r)}${clean.footer(r)}`}`;
 }
 
 function specsView(): Html {
@@ -147,11 +117,29 @@ function specsView(): Html {
     ${s ? html`<dl class="card specs">${s.map((x) => html`<div><dt>${icon(x.icon, 26)}${x.label}</dt><dd><b>${x.value ?? "확인 불가"}</b><span class="sub">${x.detail}</span></dd></div>`)}</dl>` : html`<p class="sub">사양을 읽는 중</p>`}`;
 }
 
+const scanning = () => state.progress?.phase === "scan";
+/** 스캔 결과를 보여 주는 화면인지. */
+const disk = () => state.tab === "home" || state.tab === "clean";
+function view(): Html {
+  switch (state.tab) {
+    case "specs": return specsView();
+    case "health": return health.healthView();
+    case "find": return find.findView();
+    case "history": return clean.flow.step === "work" ? clean.flowView() : clean.historyView();
+  }
+  if (scanning()) return scanView(state.progress!);
+  if (!state.report) return startView();
+  return state.tab === "clean" ? cleanView(state.report) : homeView(state.report);
+}
 function draw() {
   drawNav();
-  const p = state.progress, scanning = p?.phase === "scan";
-  main.innerHTML = (state.tab === "specs" ? specsView() : scanning ? scanView(p) : !state.report ? startView() : state.tab === "clean" ? cleanView(state.report) : homeView(state.report)).s;
-  if (scanning && state.tab !== "specs") tick(p);
+  // 긴 목록을 보던 위치를 지킨다.
+  const at = [...main.querySelectorAll<HTMLElement>("[data-list]")].map((e) => [e.dataset.list, e.scrollTop] as const), top = main.scrollTop;
+  main.innerHTML = view().s;
+  main.scrollTop = top;
+  for (const [id, y] of at) main.querySelector(`[data-list="${id}"]`)?.scrollTo(0, y);
+  clean.marks();
+  if (scanning() && disk()) tick(state.progress!);
 }
 /** 다시 그려도 키보드 위치를 잃지 않게 한다. */
 function redraw() {
@@ -162,35 +150,48 @@ function redraw() {
 
 async function poll() {
   const p = await api.progress();
-  const started = state.progress?.phase !== "scan";
+  const started = !scanning();
   state.progress = p;
   if (p.phase === "scan") {
-    if (started) draw(); else if (state.tab !== "specs") tick(p);
+    if (started) draw(); else if (disk()) tick(p);
     setTimeout(poll, 250);
     return;
   }
   if (p.phase === "done") {
     state.report = await api.report();
     state.dir = state.report && await api.children(state.report.drive.root);
+    if (state.report) clean.preselect(state.report);
     toast("스캔 완료");
   } else state.notice = p.error ?? (p.cancelled ? "스캔을 취소했습니다." : "");
-  draw();
+  if (disk()) draw();
 }
 
-let timer = 0;
-function toast(t: string) { say.textContent = t; clearTimeout(timer); timer = window.setTimeout(() => (say.textContent = ""), 4000); }
+/** 삭제나 복원 뒤에 결과와 남은 공간을 다시 읽는다. */
+async function refresh() {
+  if (!state.report) return;
+  state.report = await api.report();
+  state.after = false; state.zone = "";
+  redraw();
+}
+clean.setup({ draw: redraw, refresh, report: () => state.report });
+find.setup(() => { if (state.tab === "find") redraw(); });
 
-const actions: Record<string, (v: string) => unknown> = {
+const actions: Actions = {
+  ...clean.actions, ...find.actions, ...health.actions,
   tab: async (v) => {
+    if (clean.flow.step === "work") { toast("파일을 옮기는 중입니다."); return; }
+    clean.flow.step = "";
     state.tab = v as Tab; draw(); main.scrollTop = 0;
+    if (v === "find") await find.enter();
+    if (v === "history") await clean.loadHistory();
+    if (v === "health") await Promise.all([health.tick(true), health.loadStartups()]);
     if (v === "specs" && !state.specs) { state.specs = await api.computer(); if (state.tab === "specs") redraw(); }
   },
-  start: async () => { state.notice = ""; state.after = false; state.zone = ""; state.open.clear(); await api.start(state.root); await poll(); },
+  start: async () => { state.notice = ""; state.after = false; state.zone = ""; await api.start(state.root); await poll(); },
   again: async () => { state.report = null; state.progress = null; state.drives = await api.drives(); draw(); },
   cancel: () => api.cancel(), skip: () => api.skipCompare(),
   zone: (v) => { state.zone = state.zone === v ? "" : v; redraw(); },
   after: () => { state.after = !state.after; state.zone = ""; redraw(); },
-  open: (v) => { if (!state.open.delete(v)) state.open.add(v); redraw(); },
   view: (v) => { state.view = v as "list" | "map"; redraw(); },
   dir: async (v) => { state.dir = (await api.children(v)) ?? state.dir; draw(); main.querySelector<HTMLElement>("[data-do=dir]")?.focus(); },
   show: (v) => api.show(v),
@@ -199,11 +200,20 @@ const actions: Record<string, (v: string) => unknown> = {
 document.addEventListener("click", async (e) => {
   const b = (e.target as Element).closest<HTMLElement>("[data-do]");
   if (!b) return;
-  try { await actions[b.dataset.do!](b.dataset.v ?? ""); } catch (err) { toast(typeof err === "string" ? err : "작업을 완료하지 못했습니다."); }
+  try { await actions[b.dataset.do!](b.dataset.v ?? "", b as HTMLInputElement); } catch (err) { toast(typeof err === "string" ? err : "작업을 완료하지 못했습니다."); }
 });
 document.addEventListener("change", (e) => { const t = e.target as HTMLInputElement; if (t.name === "drive") state.root = t.value; });
 let resize = 0;
-addEventListener("resize", () => { clearTimeout(resize); resize = window.setTimeout(() => { if (state.report && state.tab !== "specs" && state.progress?.phase !== "scan") redraw(); }, 150); });
+addEventListener("resize", () => { clearTimeout(resize); resize = window.setTimeout(() => { if (state.report && disk() && !scanning() && !clean.flow.step) redraw(); }, 150); });
+
+/** 상태는 진단 화면에서 2초, 홈에서 10초마다 읽고, 창이 가려져 있으면 읽지 않는다. */
+let beat = 0;
+setInterval(async () => {
+  if (document.hidden || (state.tab !== "health" && (state.tab !== "home" || scanning() || beat++ % 5))) return;
+  const was = health.statusLine().toString();
+  await health.tick(state.tab === "health").catch(() => {});
+  if (state.tab === "home" && !scanning() && health.statusLine().toString() !== was) redraw();
+}, 2000);
 
 draw();
 api.drives().then((d) => { state.drives = d; state.root = d[0]?.root ?? ""; draw(); }, () => { state.notice = "드라이브를 읽을 수 없습니다."; draw(); });
