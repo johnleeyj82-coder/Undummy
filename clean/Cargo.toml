@@ -1,6 +1,6 @@
 [package]
 name = "undummy-clean"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "승인한 파일을 휴지통으로 보내고 복원"
 

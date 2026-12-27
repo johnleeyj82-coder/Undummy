@@ -61,6 +61,30 @@ pub fn read() -> Vec<Spec> {
     std::thread::spawn(win::read).join().unwrap_or_default()
 }
 
+/// 가장 큰 그래픽 메모리.
+pub fn largest_video_memory() -> Option<u64> {
+    #[cfg(windows)]
+    return win::largest_video_memory();
+    #[cfg(not(windows))]
+    None
+}
+
+/// 꽂혀 있는 메모리 개수.
+pub fn memory_sticks() -> Option<usize> {
+    #[cfg(windows)]
+    return std::thread::spawn(win::memory_sticks).join().ok().flatten();
+    #[cfg(not(windows))]
+    None
+}
+
+/// 모니터마다 (현재 주사율, 같은 해상도에서 가능한 최고 주사율).
+pub fn refresh_rates() -> Vec<(u32, u32)> {
+    #[cfg(windows)]
+    return win::refresh_rates();
+    #[cfg(not(windows))]
+    vec![]
+}
+
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -194,7 +218,28 @@ mod win {
         }).filter(|&b| b >= 1 << 30)
     }
 
+    pub fn largest_video_memory() -> Option<u64> {
+        let class = RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey_with_flags(r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}", KEY_READ).ok()?;
+        class.enum_keys().flatten().filter_map(|k| class.open_subkey_with_flags(k, KEY_READ).ok()?.get_value::<u64, _>("HardwareInformation.qwMemorySize").ok()).max().filter(|&b| b >= 1 << 30)
+    }
+
+    pub fn memory_sticks() -> Option<usize> {
+        let c = WMIConnection::new().ok()?;
+        let v: Vec<Stick> = ask(Some(&c), "SELECT Capacity, ConfiguredClockSpeed, SMBIOSMemoryType FROM Win32_PhysicalMemory");
+        (!v.is_empty()).then_some(v.len())
+    }
+
+    pub fn refresh_rates() -> Vec<(u32, u32)> {
+        modes().into_iter().map(|m| (m.2, m.3)).collect()
+    }
+
     fn screens() -> Vec<(u32, u32, u32)> {
+        modes().into_iter().map(|m| (m.0, m.1, m.2)).collect()
+    }
+
+    /// (가로, 세로, 주사율, 같은 해상도의 최고 주사율)
+    fn modes() -> Vec<(u32, u32, u32, u32)> {
         use windows_sys::Win32::Graphics::Gdi::*;
         let mut out = vec![];
         for i in 0.. {
@@ -211,7 +256,15 @@ mod win {
                 let mut m: DEVMODEW = std::mem::zeroed();
                 m.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
                 if EnumDisplaySettingsW(d.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut m) != 0 {
-                    out.push((m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency));
+                    let (w, h, hz) = (m.dmPelsWidth, m.dmPelsHeight, m.dmDisplayFrequency);
+                    let (mut best, mut n) = (hz, 0);
+                    while EnumDisplaySettingsW(d.DeviceName.as_ptr(), n, &mut m) != 0 {
+                        if (m.dmPelsWidth, m.dmPelsHeight) == (w, h) {
+                            best = best.max(m.dmDisplayFrequency);
+                        }
+                        n += 1;
+                    }
+                    out.push((w, h, hz, best));
                 }
             }
         }

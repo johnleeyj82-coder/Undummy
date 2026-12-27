@@ -1,6 +1,6 @@
 [package]
 name = "undummy-find"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "설명으로 파일 찾기. 이 컴퓨터 안에서만 색인하고 검색"
 

@@ -2,11 +2,12 @@ import { api, type DirView, type Drive, type Progress, type Report, type Spec, t
 import { $, type Actions, html, main, num, size, time, toast } from "./base";
 import * as clean from "./clean";
 import * as find from "./find";
+import * as game from "./game";
 import * as health from "./health";
 import { Html, icon } from "./icons";
 import { treemap } from "./treemap";
 
-type Tab = "home" | "clean" | "find" | "health" | "specs" | "history";
+type Tab = "home" | "clean" | "find" | "health" | "game" | "specs" | "history";
 const nav = $("#nav");
 
 const state = {
@@ -15,7 +16,7 @@ const state = {
 };
 
 function drawNav() {
-  const tabs: [Tab, string, string][] = [["home", "house-simple", "홈"], ["clean", "package", "용량 정리"], ["find", "magnifying-glass", "파일 찾기"], ["health", "pulse", "상태 진단"], ["specs", "desktop-tower", "컴퓨터 사양"], ["history", "clock-counter-clockwise", "정리 기록"]];
+  const tabs: [Tab, string, string][] = [["home", "house-simple", "홈"], ["clean", "package", "용량 정리"], ["find", "magnifying-glass", "파일 찾기"], ["health", "pulse", "상태 진단"], ["game", "game-controller", "게임"], ["specs", "desktop-tower", "컴퓨터 사양"], ["history", "clock-counter-clockwise", "정리 기록"]];
   nav.innerHTML = html`<b>Undummy</b>${tabs.map(([id, ic, name]) => html`<button data-do="tab" data-v="${id}" ${state.tab === id ? new Html('aria-current="page"') : ""}>${icon(ic)}${name}</button>`)}`.s;
 }
 
@@ -124,6 +125,7 @@ function view(): Html {
   switch (state.tab) {
     case "specs": return specsView();
     case "health": return health.healthView();
+    case "game": return game.gameView();
     case "find": return find.findView();
     case "history": return clean.flow.step === "work" ? clean.flowView() : clean.historyView();
   }
@@ -174,10 +176,11 @@ async function refresh() {
   redraw();
 }
 clean.setup({ draw: redraw, refresh, report: () => state.report });
+game.setup(() => { if (state.tab === "game") redraw(); });
 find.setup(() => { if (state.tab === "find") redraw(); });
 
 const actions: Actions = {
-  ...clean.actions, ...find.actions, ...health.actions,
+  ...clean.actions, ...find.actions, ...health.actions, ...game.actions,
   tab: async (v) => {
     if (clean.flow.step === "work") { toast("파일을 옮기는 중입니다."); return; }
     clean.flow.step = "";
@@ -185,6 +188,7 @@ const actions: Actions = {
     if (v === "find") await find.enter();
     if (v === "history") await clean.loadHistory();
     if (v === "health") await Promise.all([health.tick(true), health.loadStartups()]);
+    if (v === "game") await game.enter();
     if (v === "specs" && !state.specs) { state.specs = await api.computer(); if (state.tab === "specs") redraw(); }
   },
   start: async () => { state.notice = ""; state.after = false; state.zone = ""; await api.start(state.root); await poll(); },
@@ -209,6 +213,7 @@ addEventListener("resize", () => { clearTimeout(resize); resize = window.setTime
 /** 상태는 진단 화면에서 2초, 홈에서 10초마다 읽고, 창이 가려져 있으면 읽지 않는다. */
 let beat = 0;
 setInterval(async () => {
+  if (state.tab === "game" && !document.hidden) await game.tick().catch(() => {});
   if (document.hidden || (state.tab !== "health" && (state.tab !== "home" || scanning() || beat++ % 5))) return;
   const was = health.statusLine().toString();
   await health.tick(state.tab === "health").catch(() => {});

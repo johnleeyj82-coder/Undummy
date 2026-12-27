@@ -31,6 +31,12 @@ export type Chip = { id: string; what: "word" | "kind" | "date" | "folder" | "si
 export type Hit = { id: number; name: string; path: string; ext: string; size: number; date: number; cloud: boolean; all: boolean; why: string[]; snippet: string | null };
 export type Found = { chips: Chip[]; hits: Hit[]; total: number };
 export type Preview = { text: string | null; image: string | null };
+export type Polite = { exe: string; name: string };
+export type GameSettings = { watch: boolean; boost: boolean; power: boolean; polite: Polite[]; notGames: string[] };
+export type Played = { id: number; exe: string; name: string; at: number; secs: number; measured: boolean; fps: number | null; low: number | null; line: (number | null)[]; stutters: { t: number; ms: number | null; cause: string; who: string | null }[]; memPeak: number; memTotal: number; boosted: boolean; known: boolean; findings: { cause: string; count: number; sure: boolean; title: string; detail: string; todo: string[] }[] };
+export type Live = { exe: string; name: string; secs: number; fps: number | null; stutters: number; top: string | null; power: boolean; polite: string[] };
+export type GameStatus = { settings: GameSettings; live: Live | null; frames: "off" | "asking" | "on"; framesError: string | null; played: Played[] };
+export type Check = { ok: boolean; title: string; detail: string; open: string | null };
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (import.meta.env.DEV && !isTauri()) return (await import("./mock")).mock(cmd, args) as T;
@@ -57,7 +63,7 @@ export const api = {
   emptyBin: (b: Bin) => call<void>("empty_bin", { ...b }),
   health: (full: boolean) => call<Health>("health", { full }),
   startups: () => call<Startup[]>("startups"),
-  openWindows: (what: "startup" | "tasks") => call<void>("open_windows", { what }),
+  openWindows: (what: string) => call<void>("open_windows", { what }),
   findStatus: () => call<FindStatus>("find_status"),
   findStart: (settings: Settings) => call<boolean>("find_start", { settings }),
   findStop: () => call<void>("find_stop"),
@@ -65,5 +71,11 @@ export const api = {
   search: (text: string, off: string[]) => call<Found>("find_search", { text, off }),
   preview: (id: number) => call<Preview>("find_preview", { id }),
   findShow: (id: number) => call<void>("find_show", { id }),
+  game: () => call<GameStatus>("game_status"),
+  gameSet: (settings: GameSettings) => call<void>("game_set", { settings }),
+  gameFrames: (on: boolean) => call<void>("game_frames", { on }),
+  gameChecks: () => call<Check[]>("game_checks"),
+  gameForget: () => call<void>("game_forget"),
+  gamePrograms: () => call<Polite[]>("game_programs"),
   pickFolder: () => call<string | null>("pick_folder"),
 };

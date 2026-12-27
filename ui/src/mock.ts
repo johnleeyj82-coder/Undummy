@@ -1,5 +1,5 @@
 // 브라우저에서 화면만 확인할 때 쓰는 예시 데이터. 앱에는 포함되지 않는다.
-import type { DirView, Drive, Finding, Progress, FindStatus, Found, Health, Past, Pick, Plan, Report, Spec, Zone } from "./api";
+import type { DirView, Drive, Finding, Progress, FindStatus, Found, GameStatus, Health, Past, Pick, Plan, Report, Spec, Zone } from "./api";
 const G = 2 ** 30;
 const drive: Drive = { root: "C:\\", label: "", total: 476 * G, free: 55 * G, system: true };
 const zone = (id: string, name: string, size: number, dust = 0, locked = false): Zone => ({ id, name, size: size * G, dust: dust * G, locked, path: `C:\\${name}`, note: locked ? "시스템 파일이라 정리 대상에서 제외" : "" });
@@ -38,6 +38,10 @@ const health = (): Health => ({ ready: true, every: 2, cpu: wave(22, 12), mem: w
 const st: FindStatus = { running: false, ready: false, files: 0, read: 0, toRead: 0, path: "", indexedAt: null, settings: { contents: false, ocr: false, extra: [] }, folders: ["Downloads", "Desktop", "Documents", "Pictures", "Videos"].map((n) => `C:\\Users\\demo\\${n}`), ocrAvailable: true, error: null };
 const search = (text: string, off: string[]): Found => ({ total: 128, chips: ([{ id: "date", what: "date", label: "작년 여름 (2025.6.1 ~ 2025.8.31)" }, { id: "kind", what: "kind", label: "PDF" }, { id: "w:계약서", what: "word", label: "계약서" }] as Found["chips"]).filter((c) => !off.includes(c.id)),
   hits: text.includes("없") ? [] : ["임대차계약서_최종_진짜최종_수정본(2)_스캔_고해상도_다시보냄.pdf", "contract.pdf", "사진.jpg"].map((name, i) => ({ id: i + 1, name, path: `C:\\Users\\demo\\Downloads\\${name}`, ext: name.split(".").pop()!, size: 2.4e6 * (i + 1), date: 1.752e9, cloud: i === 1, all: true, why: ["이름에 '계약서'", "2025.7.14에 저장(작년 여름)"], snippet: i ? null : "…<b>임대인</b>과 임차인은 아래와 같이 계약서를 작성한다. 보증금 오천만 원…" })) });
+const played = (id: number, more: Partial<GameStatus["played"][number]> = {}) => ({ id, exe: "escapefromtarkov.exe", name: "타르코프", at: 1.7983e9 - id * 9e4, secs: 2520, measured: true, fps: 92.4, low: 41.2, memPeak: 97, memTotal: 16 * G, boosted: true, known: true,
+  line: Array.from({ length: 200 }, (_, i) => i < 12 ? null : 90 + 14 * Math.sin(i / 9) - (i % 37 === 0 ? 45 : 0)), stutters: Array.from({ length: 14 }, (_, i) => ({ t: 300 + i * 150, ms: 180, cause: "memory", who: null })),
+  findings: [{ cause: "memory", count: 11, sure: true, title: "메모리 부족", detail: "메모리가 거의 차서 디스크에서 다시 읽는 동안 멈췄습니다. 최고 97%까지 썼습니다(전체 16GB).", todo: ["게임 전에 브라우저처럼 메모리를 많이 쓰는 프로그램을 직접 종료하십시오.", "타르코프 설정에서 'Automatic RAM Cleaner'를 켜십시오.", "두세 판마다 게임을 다시 켜면 쌓인 메모리가 비워집니다."] }, { cause: "othercpu", count: 3, sure: true, title: "다른 프로그램의 프로세서 사용: 크롬", detail: "게임 중에 갑자기 프로세서를 많이 썼습니다.", todo: ["위의 게임 모드에서 이 프로그램이 게임에 양보하게 하거나 직접 종료하십시오."] }], ...more });
+const game: GameStatus = { settings: { watch: false, boost: false, power: true, polite: [], notGames: ["kiosk.exe"] }, live: null, frames: "off", framesError: null, played: [played(1), played(2, { exe: "newgame.exe", name: "New Game", known: false, measured: false, fps: null, low: null, line: [], stutters: [], findings: [], memPeak: 71 })] };
 let work = 0;
 
 export async function mock(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
@@ -58,6 +62,12 @@ export async function mock(cmd: string, args?: Record<string, unknown>): Promise
     case "find_start": st.ready = true; st.files = 48213; st.indexedAt = 1.7983e9; st.settings = args!.settings as FindStatus["settings"]; return true;
     case "find_search": return search(String(args!.text), args!.off as string[]);
     case "find_preview": return { text: "임대차 계약서\n임대인과 임차인은 아래와 같이 계약을 체결한다. ".repeat(12), image: null };
+    case "game_status": return structuredClone({ ...game, live: game.settings.boost && game.frames === "on" ? { exe: "escapefromtarkov.exe", name: "타르코프", secs: 754, fps: 88, stutters: 3, top: "메모리 부족", power: true, polite: ["크롬", "Microsoft Teams"] } : null });
+    case "game_set": game.settings = args!.settings as GameStatus["settings"]; return;
+    case "game_frames": game.frames = args!.on ? "on" : "off"; return;
+    case "game_forget": game.played = []; return;
+    case "game_programs": return ["크롬", "Microsoft Teams", "카카오톡", "Visual Studio Code", "OneDrive", "Adobe Creative Cloud Desktop", "Spotify"].map((name, i) => ({ exe: `p${i}.exe`, name }));
+    case "game_checks": return [[false, "모니터 주사율", "60Hz로 쓰고 있습니다. 이 모니터는 165Hz까지 됩니다.", "display"], [false, "메모리 용량", "16GB. 타르코프 스트리츠 같은 큰 맵은 32GB를 권합니다.", null], [true, "Windows 게임 모드", "켜져 있습니다.", null], [true, "메모리 개수", "2개 꽂혀 있습니다.", null]].map(([ok, title, detail, open]) => ({ ok, title, detail, open }));
     case "pick_folder": return "D:\\자료";
     case "drives": return [drive, { ...drive, root: "D:\\", total: 931 * G, free: 400 * G, system: false }];
     case "start": begun = Date.now(); cancelled = false; return true;

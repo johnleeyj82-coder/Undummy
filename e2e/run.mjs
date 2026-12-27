@@ -1,6 +1,6 @@
 // 빌드한 앱을 실제로 켜서 스캔과 사양 화면까지 눌러 본다. Windows 전용.
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execSync, spawn } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { chromium } from "playwright-core";
 
@@ -131,7 +131,56 @@ try {
     await page.waitForSelector(".notice", { timeout: 10_000 });
     console.log(await page.locator(".notice").innerText());
   }
+  // 게임: 이름만 게임인 창을 띄워 감지, 프레임 측정, 게임 모드, 되돌리기를 확인한다.
+  const plan = () => execSync("powercfg /getactivescheme").toString().match(/[0-9a-f-]{36}/)[0];
+  const running = (exe) => execSync(`tasklist /FI "IMAGENAME eq ${exe}"`).toString().toLowerCase().includes(exe.toLowerCase());
+  execSync("powercfg /setactive SCHEME_BALANCED");
+  const before = plan();
+  await page.click("#nav [data-v=game]");
+  await page.waitForSelector("[data-do=gopt][data-v=watch]");
+  await page.click("[data-do=gopt][data-v=watch]");
+  await page.waitForSelector("[data-do=gopt][data-v=frames]:enabled");
+  await page.click("[data-do=gopt][data-v=frames]");
+  await page.click("[data-do=gopt][data-v=boost]");
+  await page.waitForSelector("[data-do=gopt][data-v=power]");
+  const polite = page.locator("[data-do=polite]").first();
+  if (await polite.count()) await polite.click();
+  await page.waitForTimeout(6000);
+  await shot("18-game");
+  const fake = `${dir}\\cs2.exe`;
+  copyFileSync("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", fake);
+  const play = spawn(fake, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "game.ps1"], { stdio: "inherit" });
+  await page.waitForSelector("#glive .live", { timeout: 40_000 });
+  await page.waitForTimeout(12_000);
+  await shot("19-playing");
+  console.log(await page.locator("#glive").innerText());
+  if (plan() === before) throw new Error("고성능 전원이 적용되지 않음");
+  console.log("PresentMon 실행", running("PresentMon.exe"));
+  await page.waitForTimeout(65_000);
+  console.log(await page.locator("#glive").innerText());
+  play.kill();
+  await page.waitForSelector("[data-do=played]", { timeout: 20_000 });
+  await page.waitForTimeout(500);
+  if (plan() !== before) throw new Error("전원 계획이 되돌아오지 않음");
+  if (!(await page.locator(".causes").count())) await page.click("[data-do=played]");
+  await shot("20-played");
+  console.log(await page.locator("#main").innerText());
   if (errors.length) throw new Error(errors.join("\n"));
+
+  // 지켜보는 동안에는 창을 닫아도 남아 있고, 끄면 측정 프로그램도 함께 끝난다.
+  const close = () => execSync(`taskkill /PID ${app.pid}`);
+  close();
+  await page.waitForTimeout(3000);
+  if (app.exitCode !== null) throw new Error("창을 닫자 앱이 꺼짐");
+  spawn("../target/release/undummy.exe");
+  await page.waitForTimeout(3000);
+  await page.click("[data-do=gopt][data-v=watch]");
+  await page.waitForTimeout(4000);
+  if (running("PresentMon.exe")) throw new Error("측정 프로그램이 남아 있음");
+  close();
+  for (let i = 0; i < 20 && app.exitCode === null; i++) await new Promise((r) => setTimeout(r, 500));
+  if (app.exitCode === null) throw new Error("앱이 꺼지지 않음");
+  console.log("닫기와 끄기 확인");
 } finally {
   await browser?.close();
   app.kill();

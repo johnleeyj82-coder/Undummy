@@ -36,6 +36,21 @@ pub struct Sample {
     pub disk: Option<f32>,
     pub gpu: Option<f32>,
     pub apps: Vec<App>,
+    /// 아래는 게임 중에만 잰다.
+    /// 메모리가 모자라 디스크에서 다시 읽은 페이지 수(초당).
+    pub paging: Option<f32>,
+    /// 쓰고 있는 그래픽 메모리.
+    pub vram: Option<u64>,
+    /// 기본 속도 대비 프로세서 속도(%). 100을 넘을 수 있다.
+    pub clock: Option<f32>,
+}
+
+/// 실행 중인 프로세스. 프로세스를 열지 않고 목록만 읽는다.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Running {
+    pub pid: u32,
+    pub created: i64,
+    pub exe: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -255,6 +270,31 @@ pub fn judge(past: &[Sample], f: &Facts) -> Vec<Issue> {
     out
 }
 
+/// 이름을 아는 게임. 이 프로그램들은 이름을 알아내려고 열지도 않는다.
+pub fn game_name(exe: &str) -> Option<&'static str> {
+    Some(match exe {
+        "escapefromtarkov.exe" => "타르코프",
+        "escapefromtarkovarena.exe" => "타르코프 아레나",
+        "tslgame.exe" => "배틀그라운드",
+        "league of legends.exe" => "리그 오브 레전드",
+        "valorant-win64-shipping.exe" => "발로란트",
+        "overwatch.exe" => "오버워치",
+        "cs2.exe" => "카운터 스트라이크 2",
+        "r5apex.exe" | "r5apex_dx12.exe" => "에이펙스 레전드",
+        "fortniteclient-win64-shipping.exe" => "포트나이트",
+        "gta5.exe" | "gta5_enhanced.exe" => "GTA 5",
+        "eldenring.exe" => "엘든 링",
+        "lostark.exe" => "로스트아크",
+        "maplestory.exe" => "메이플스토리",
+        "fczf.exe" | "fc26.exe" | "fc27.exe" => "FC",
+        "suddenattack.exe" => "서든어택",
+        "cyberpunk2077.exe" => "사이버펑크 2077",
+        "minecraft.windows.exe" => "마인크래프트",
+        "rainbowsix.exe" | "rainbowsix_vulkan.exe" => "레인보우 식스 시즈",
+        _ => return None,
+    })
+}
+
 /// 명령줄에서 실행 파일 경로만 꺼낸다.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn exe_of(cmd: &str) -> Option<String> {
@@ -267,21 +307,24 @@ pub(crate) fn exe_of(cmd: &str) -> Option<String> {
 }
 
 #[cfg(not(windows))]
-struct Meter;
+pub struct Meter;
 #[cfg(not(windows))]
 impl Meter {
     fn new() -> Meter { Meter }
-    fn read(&mut self) -> Option<Sample> { None }
+    pub fn for_game() -> Meter { Meter }
+    pub fn read(&mut self) -> Option<Sample> { None }
 }
+#[cfg(not(windows))]
+pub fn running() -> Vec<Running> { vec![] }
 #[cfg(not(windows))]
 fn uptime() -> Option<u64> { None }
 #[cfg(not(windows))]
 pub fn gpu_temp() -> Option<u32> { None }
 
 #[cfg(windows)]
-use win::{uptime, Meter};
+use win::uptime;
 #[cfg(windows)]
-pub use win::gpu_temp;
+pub use win::{gpu_temp, running, Meter};
 #[cfg(windows)]
 pub(crate) use win::description;
 
@@ -415,6 +458,10 @@ mod win {
         }
     }
 
+    pub fn running() -> Vec<Running> {
+        processes(&mut vec![0; 1 << 16]).unwrap_or_default().into_iter().map(|p| Running { pid: p.pid as u32, created: p.created, exe: p.exe }).collect()
+    }
+
     /// 성능 카운터 하나(와일드카드).
     struct Counter { query: PDH_HQUERY, counter: PDH_HCOUNTER }
 
@@ -475,6 +522,9 @@ mod win {
         cores: f64,
         disk: Option<Counter>,
         gpu: Option<Counter>,
+        paging: Option<Counter>,
+        vram: Option<Counter>,
+        clock: Option<Counter>,
         names: HashMap<String, String>,
     }
 
@@ -497,7 +547,11 @@ mod win {
 
     /// 흔히 부르는 이름.
     fn known(exe: &str) -> Option<&'static str> {
+        if let Some(g) = super::game_name(exe) {
+            return Some(g);
+        }
         Some(match exe {
+            "beservice.exe" | "beservice_x64.exe" | "easyanticheat.exe" | "easyanticheat_eos.exe" | "vgc.exe" | "vgtray.exe" => "안티치트",
             "chrome.exe" => "크롬",
             "msedge.exe" => "엣지",
             "whale.exe" => "네이버 웨일",
@@ -513,7 +567,15 @@ mod win {
         pub fn new() -> Meter {
             Meter {
                 buf: vec![0; 1 << 16], last: None, cores: std::thread::available_parallelism().map_or(1, |n| n.get()) as f64,
-                disk: Counter::new(r"\PhysicalDisk(*)\% Idle Time"), gpu: Counter::new(r"\GPU Engine(*)\Utilization Percentage"), names: HashMap::new(),
+                disk: Counter::new(r"\PhysicalDisk(*)\% Idle Time"), gpu: Counter::new(r"\GPU Engine(*)\Utilization Percentage"), paging: None, vram: None, clock: None, names: HashMap::new(),
+            }
+        }
+
+        /// 버벅임 원인을 찾는 데 필요한 값까지 잰다.
+        pub fn for_game() -> Meter {
+            Meter {
+                paging: Counter::new(r"\Memory\Pages Input/sec"), vram: Counter::new(r"\GPU Adapter Memory(*)\Dedicated Usage"),
+                clock: Counter::new(r"\Processor Information(_Total)\% Processor Performance"), ..Meter::new()
             }
         }
 
@@ -535,6 +597,8 @@ mod win {
                 *top = top.max(*v);
             }
             let gpu = gpu.map(|_| engines.into_values().fold(0.0, f64::max).clamp(0.0, 100.0) as f32);
+            let top = |c: &Option<Counter>| c.as_ref().and_then(Counter::read).and_then(|v| v.into_iter().map(|x| x.1).reduce(f64::max));
+            let (paging, vram, clock) = (top(&self.paging), top(&self.vram), top(&self.clock));
             let (then, old) = before?;
             let secs = now.duration_since(then).as_secs_f64().max(0.1);
             let span = secs * 1e7 * self.cores;
@@ -564,7 +628,8 @@ mod win {
                 a.gpu = (a.gpu + by_pid.get(&p.pid).copied().unwrap_or(0.0) as f32).min(100.0);
                 a.count += 1;
             }
-            Some(Sample { cpu: idle.map(|i| (100.0 - i).clamp(0.0, 100.0) as f32), mem: memory(), disk, gpu, apps: apps.into_values().collect() })
+            Some(Sample { cpu: idle.map(|i| (100.0 - i).clamp(0.0, 100.0) as f32), mem: memory(), disk, gpu, apps: apps.into_values().collect(),
+                paging: paging.map(|v| v as f32), vram: vram.map(|v| v as u64), clock: clock.map(|v| v as f32) })
         }
     }
 
@@ -622,7 +687,7 @@ mod tests {
         App { exe: exe.into(), name: name.into(), cpu, mem, count: 1, system, ..App::default() }
     }
     fn flat(cpu: f32, used: u64, disk: Option<f32>, n: usize) -> Vec<Sample> {
-        vec![Sample { cpu: Some(cpu), mem: Some((used, 16 * G)), disk, gpu: None, apps: vec![app("chrome.exe", "크롬", 5.0, 6 * G, false), app("Windows 서비스", "Windows 서비스", 70.0, G, true)] }; n]
+        vec![Sample { cpu: Some(cpu), mem: Some((used, 16 * G)), disk, apps: vec![app("chrome.exe", "크롬", 5.0, 6 * G, false), app("Windows 서비스", "Windows 서비스", 70.0, G, true)], ..Sample::default() }; n]
     }
 
     #[test]

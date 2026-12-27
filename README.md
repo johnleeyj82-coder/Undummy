@@ -7,6 +7,7 @@ Windows 11에서 낭비되는 저장 공간을 정리하고, 파일을 설명으
 - **용량 정리**: 캐시, 임시 파일, 중복 파일, 오래된 설치 파일 등을 찾아 휴지통으로 옮깁니다.
 - **파일 찾기**: "작년 여름에 받은 계약서 PDF"처럼 찾습니다. 허락하면 문서 내용과 사진 속 글자도 읽습니다.
 - **상태 진단**: 프로세서, 메모리, 디스크, 그래픽 사용량과 느려진 원인을 확인된 원인과 추정으로 나눠 표시합니다.
+- **게임**: 게임 중 버벅임을 자동으로 기록하고, 끝나면 원인과 해결 방법을 알려 줍니다. 게임 모드는 게임 중에만 전원 계획과 고른 프로그램의 우선순위를 바꾸고 끝나면 되돌립니다.
 - **컴퓨터 사양**: 부품과 Windows 정보를 보고 복사합니다.
 - **정리 기록**: 옮긴 파일을 원래 자리로 복원합니다.
 
@@ -17,6 +18,13 @@ Windows 11에서 낭비되는 저장 공간을 정리하고, 파일을 설명으
 - 시스템 폴더, 설치된 프로그램, 레지스트리는 건드리지 않습니다.
 - 문서, 사진, 영상은 자동으로 선택하지 않습니다. 중복 파일은 원본 하나를 반드시 남깁니다.
 - 확인한 뒤에 바뀐 파일과 사용 중인 파일은 건너뜁니다.
+
+## 게임 규칙
+
+- 타르코프처럼 이름을 아는 게임과 안티치트 프로세스는 열지 않습니다. 어떤 게임이든 메모리와 파일을 읽거나 바꾸지 않고, 게임 위에 화면을 띄우지 않습니다.
+- 프레임 시간은 Windows의 화면 출력 기록(ETW)을 [PresentMon](https://github.com/GameTechDev/PresentMon)으로 읽어 잽니다. 이때만 관리자 권한을 받습니다.
+- 게임 모드는 프로그램을 끄지 않습니다. 앱이 비정상 종료되면 다음에 켤 때 설정을 되돌립니다.
+- 안티치트 회사가 이 앱을 승인한 것은 아닙니다.
 
 모든 작업은 이 컴퓨터 안에서만 합니다. 외부로 보내는 정보는 없습니다.
 
@@ -35,7 +43,7 @@ Windows 11에서 낭비되는 저장 공간을 정리하고, 파일을 설명으
 ```
 npm --prefix ui install
 npm --prefix ui run build
-cargo test -p undummy-core -p undummy-clean -p undummy-find
+cargo test -p undummy-core -p undummy-clean -p undummy-find -p undummy-game
 cd app
 npx @tauri-apps/cli@2 build
 ```
@@ -47,8 +55,10 @@ npx @tauri-apps/cli@2 build
 | `core` | 읽기 전용 스캔, 사양, 상태 진단 (Rust) |
 | `clean` | 휴지통으로 보내기, 기록, 복원 |
 | `find` | 파일 색인과 검색 |
+| `game` | 게임 감지, 버벅임 원인 판단, 게임 모드 |
 | `app` | 데스크톱 앱 (Tauri 2) |
 | `ui` | 화면 (TypeScript) |
 | `docs` | 설계 |
 
 글꼴: Pretendard (SIL Open Font License 1.1)
+PresentMon 2.3.1 (MIT License, Intel Corporation)

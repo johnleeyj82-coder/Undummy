@@ -1,0 +1,18 @@
+[package]
+name = "undummy-game"
+version = "0.3.0"
+edition = "2021"
+description = "게임 버벅임 진단과 게임 모드. 게임 프로세스는 열거나 바꾸지 않는다"
+
+[dependencies]
+blake3 = "1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+undummy-core = { path = "../core" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
+winreg = "0.56"
+
+[dev-dependencies]
+tempfile = "3"

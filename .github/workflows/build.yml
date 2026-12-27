@@ -25,7 +25,7 @@ jobs:
       - run: npm --prefix ui ci
       - run: npm --prefix ui run build
       - name: 테스트
-        run: cargo test -p undummy-core -p undummy-clean -p undummy-find --locked --no-fail-fast -- --nocapture
+        run: cargo test -p undummy-core -p undummy-clean -p undummy-find -p undummy-game --locked --no-fail-fast -- --nocapture
       - name: 설치 파일 만들기
         working-directory: app
         run: npx --yes @tauri-apps/cli@2 build
@@ -40,9 +40,9 @@ jobs:
       - name: 확인용 앱 빌드
         working-directory: app
         run: npx --yes @tauri-apps/cli@2 build --no-bundle --config ../e2e/tauri.json
-      - name: 앱을 켜서 스캔, 삭제, 복원, 찾기, 진단 확인
+      - name: 앱을 켜서 스캔, 삭제, 복원, 찾기, 진단, 게임 확인
         working-directory: e2e
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           npm ci
           node run.mjs

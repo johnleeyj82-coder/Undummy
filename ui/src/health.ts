@@ -85,5 +85,5 @@ main.addEventListener("pointermove", (e) => {
 export const actions: Actions = {
   by: (v) => { by = v as typeof by; main.querySelectorAll<HTMLElement>("[data-do=by]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v))); if (last) patch("#happs", apps(last)); },
   allstart: () => { all = !all; patch("#hstart", startupList()); },
-  windows: (v) => api.openWindows(v as "startup" | "tasks"),
+  windows: (v) => api.openWindows(v),
 };
